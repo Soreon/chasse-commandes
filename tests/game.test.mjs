@@ -336,6 +336,37 @@ test('un Prize Cube neuf suit le joueur qui monte dessus et continue sur la pist
   assert.equal(cube.counter, RULES.cubeCounter - 1);
 });
 
+test("deux joueurs sur le même cube : celui qui repart emporte le cube et fait tomber l'autre", () => {
+  const game = newGame('Keyblade', 3);
+  const [first, second] = game.players;
+  const cube = game.prizeCubes[0];
+  const source = game.tiles[cube.sourceTileId];
+  const [direction, next] = Object.entries(source.adjacencies)
+    .find(([, adj]) => adj && game.tiles[adj.tileId].type === TileType.DAMAGE);
+
+  // Le premier chevauche le cube et s'arrête sur la piste ; le second arrive ensuite sur la même case
+  cube.riderId = first.id;
+  first.position = source.id;
+  second.position = source.id;
+  second.lastDirection = null;
+  const gpSecond = second.gp;
+  const gpFirst = first.gp;
+
+  drive(game._landOnDamage(second, source));
+  assert.equal(cube.riderId, first.id, 'arriver sur le cube ne le vole pas');
+  assert.equal(second.gp, gpSecond, 'et ne coûte rien à celui qui arrive');
+  assert.equal(first.gp, gpFirst);
+
+  // Le second repart : il emporte le cube, le premier tombe et subit les dégâts
+  second.lastDirection = direction === 'north' ? 'south' : direction;
+  drive(game._move(second, 1), () => ({ tileId: next.tileId }));
+  assert.equal(cube.riderId, second.id);
+  assert.equal(cube.tileId, next.tileId);
+  assert.equal(first.position, source.id, 'le premier reste sur place');
+  assert.ok(first.gp < gpFirst, 'le premier tombé subit les dégâts');
+  assert.equal(game.cubeOf(first.id), null);
+});
+
 test('une main jouée est annoncée ; une capture par le Joker nomme le joueur et désigne la case', async () => {
   const { getHandDef, HandType } = await import('../js/engine/cards.js');
   const game = newGame('Keyblade', 9);

@@ -644,7 +644,10 @@ export class Game {
 
       const from = player.position;
       const toTile = this.tiles[move.tileId];
-      const ridden = this.cubeOf(player.id);
+      // Le dé repart avec celui qui bouge : si un cube est sur la case de départ, on l'emporte
+      // (celui qui le chevauchait jusque-là en tombe) à condition de rester sur la piste de dégâts
+      let ridden = this.cubeOf(player.id);
+      if (!ridden && toTile.type === TileType.DAMAGE) ridden = this._takeCubeAt(player, from);
       const carriesCube = !!ridden && toTile.type === TileType.DAMAGE;
 
       // Quitter la piste de dégâts fait descendre du cube (il reste sur place)
@@ -689,24 +692,29 @@ export class Game {
     return { cubeBrokeOnArrival };
   }
 
-  // Monte sur un cube libre de la case, ou le vole à celui qui le chevauche
+  // Monte sur un cube libre de la case. Arriver sur un cube déjà chevauché ne le prend pas :
+  // il ne change de main que lorsque l'un des deux repart (voir _takeCubeAt).
   _boardCubeAt(player, tileId) {
     const free = this.freeCubeAt(tileId);
-    if (free) {
-      free.riderId = player.id;
-      this.log(`${player.name} monte sur le Prize Cube ! (${free.counter} pas restant${free.counter > 1 ? 's' : ''})`, 'important');
-      return true;
-    }
-    const taken = this.prizeCubes.find(c => c.tileId === tileId && c.riderId !== null && c.riderId !== player.id);
-    if (taken) {
-      const previous = this.players[taken.riderId];
-      this.log(`${player.name} vole le Prize Cube à ${previous.name} !`, 'important');
+    if (!free) return false;
+    free.riderId = player.id;
+    this.log(`${player.name} monte sur le Prize Cube ! (${free.counter} pas restant${free.counter > 1 ? 's' : ''})`, 'important');
+    return true;
+  }
+
+  // Un joueur qui part d'une case portant un cube l'emporte avec lui ; le cavalier précédent
+  // (s'il y en avait un autre) tombe et subit les dégâts.
+  _takeCubeAt(player, tileId) {
+    const cube = this.prizeCubes.find(c => c.tileId === tileId);
+    if (!cube) return null;
+    if (cube.riderId !== null) {
+      const previous = this.players[cube.riderId];
+      this.log(`${player.name} emporte le Prize Cube et fait tomber ${previous.name} !`, 'important');
       this._applyDamagePenalty(previous);
-      taken.riderId = player.id;
-      this.log(`${player.name} chevauche le Prize Cube ! (${taken.accumulatedGP} GP, ${taken.counter} pas restant${taken.counter > 1 ? 's' : ''})`, 'important');
-      return true;
     }
-    return false;
+    cube.riderId = player.id;
+    this.log(`${player.name} chevauche le Prize Cube ! (${cube.accumulatedGP} GP, ${cube.counter} pas restant${cube.counter > 1 ? 's' : ''})`, 'important');
+    return cube;
   }
 
   _breakCube(player, cube) {
@@ -932,6 +940,10 @@ export class Game {
       return;
     }
     if (this._boardCubeAt(player, tile.id)) return;
+    if (this.prizeCubes.some(c => c.tileId === tile.id)) {
+      this.log(`${player.name} se tient sur le Prize Cube, à l'abri des dégâts.`);
+      return;
+    }
 
     const blocked = player.gpProtector > 0;
     const damage = this._applyDamagePenalty(player);

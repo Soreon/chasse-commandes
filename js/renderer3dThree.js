@@ -1206,16 +1206,12 @@ export class Renderer3D {
 
   // Position de repos du pion d'un joueur d'après l'état du jeu
   _tokenRestPosition(game, player) {
-    const cube = game.cubeOf(player.id);
-    if (cube) {
-      const cubeObj = this.cubeObjs[cube.id];
-      if (cubeObj) {
-        return new THREE.Vector3(cubeObj.mesh.position.x, CUBE_STAND, cubeObj.mesh.position.z);
-      }
-    }
+    // Tous les pions d'une case portant un Prize Cube se tiennent dessus, chevaucheur ou non
+    const cube = game.prizeCubes.find(c => c.tileId === player.position);
+    const cubeObj = cube ? this.cubeObjs[cube.id] : null;
     const center = this.tileCenters[player.position];
     // Plusieurs pions sur la même case : en cercle
-    const here = game.players.filter(p => !p.eliminated && p.position === player.position && !game.cubeOf(p.id));
+    const here = game.players.filter(p => !p.eliminated && p.position === player.position);
     let ox = 0;
     let oz = 0;
     if (here.length > 1) {
@@ -1223,6 +1219,7 @@ export class Renderer3D {
       ox = Math.cos(angle) * 0.22;
       oz = Math.sin(angle) * 0.22;
     }
+    if (cubeObj) return new THREE.Vector3(cubeObj.mesh.position.x + ox, CUBE_STAND, cubeObj.mesh.position.z + oz);
     return new THREE.Vector3(center.x + ox, center.stand, center.z + oz);
   }
 

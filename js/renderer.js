@@ -329,7 +329,7 @@ export class Renderer {
       dy = Math.sin(angle) * radius * 0.9;
     }
 
-    if (game.cubeOf(player.id)) this.drawDiceAt(x, y);
+    if (game.cubeOf(player.id) || game.prizeCubes.some(c => c.tileId === player.position)) this.drawDiceAt(x, y);
     this._drawToken(x + dx, y + dy, player, player.id === currentId);
   }
 

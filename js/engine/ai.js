@@ -98,6 +98,12 @@ function tollOf(game, tile) {
   return tile.tollValue * (owner.doubleTollTurns > 0 ? 2 : 1);
 }
 
+// Le cube d'une case, tel que l'emporte celui qui en repart : { id, left }, ou null
+function cubeRideAt(game, tileId) {
+  const cube = game.prizeCubes.find(c => c.tileId === tileId);
+  return cube ? { id: cube.id, left: cube.counter } : null;
+}
+
 function anyCubeAt(game, tileId) {
   return game.prizeCubes.some(c => c.tileId === tileId);
 }
@@ -221,13 +227,15 @@ function decideDirection(game, player, request) {
       return depth === 0 ? landingValue(tileId, lastDir, ride) : finalValue(tileId, lastDir, ride);
     }
     const riding = ride === JUST_BROKE ? null : ride;
-    const key = `${depth}|${tileId}|${lastDir}|${remaining}|${riding ? `${riding.id}:${riding.left}` : ''}`;
+    // Qui repart d'une case portant un cube l'emporte (le cavalier précédent en tombe)
+    const carried = riding || cubeRideAt(game, tileId);
+    const key = `${depth}|${tileId}|${lastDir}|${remaining}|${carried ? `${carried.id}:${carried.left}` : ''}`;
     if (memo.has(key)) return memo.get(key);
     // Le Navigateur ne lève l'interdiction de demi-tour que pour le tour en cours
     const anyDirection = navigator && depth === 0;
     let best = -Infinity;
     for (const move of getAvailableMoves(tiles, tileId, anyDirection ? null : lastDir)) {
-      best = Math.max(best, stepValue(move, remaining, riding, depth));
+      best = Math.max(best, stepValue(move, remaining, carried, depth));
     }
     memo.set(key, best);
     return best;
@@ -261,7 +269,7 @@ function decideDirection(game, player, request) {
   };
 
   const ridden = game.cubeOf(player.id);
-  const startRide = ridden ? { id: ridden.id, left: ridden.counter } : null;
+  const startRide = ridden ? { id: ridden.id, left: ridden.counter } : cubeRideAt(game, player.position);
   let best = moves[0];
   let bestScore = -Infinity;
   for (const move of moves) {
