@@ -16,11 +16,12 @@
 //                      { t: 'ping' }
 //
 //   arbitre -> poste   { t: 'lobby', you, players, info }                          salon
-//                      { t: 'start', round, you, setup, choices, hashes, seats }   partie complète
+//                      { t: 'start', round, you, setup, options, choices, hashes, seats }   partie complète
 //                      { t: 'choice', n, v, r }       choix validé, avec l'état du hasard
 //                      { t: 'turn', turn, hash }      empreinte de l'état au début d'un tour
 //                      { t: 'seats', seats }          présence et contrôle de chaque siège
 //                      { t: 'refused', reason, n? }   refus d'une place, ou du choix n
+//                      { t: 'closed' }                l'hôte arrête la partie : inutile de revenir
 //                      { t: 'ping' }
 //
 // Un siège humain porte le numéro de son joueur dans la partie ; les joueurs IA viennent après.
@@ -58,6 +59,7 @@ export function createReferee({
   let info = null;          // ce que l'hôte veut montrer dans le salon (plateau choisi…), opaque ici
   let round = 0;            // numéro de la partie : une revanche en commence une autre
   let setup = null;
+  let options = {};         // réglages d'affichage communs, choisis par l'hôte (vitesse…)
   let choices = [];
   let hashes = {};
   let turns = 0;            // débuts de tour déjà traversés
@@ -99,7 +101,7 @@ export function createReferee({
   const announce = () => (setup ? announceSeats() : announceLobby());
 
   function sendStart(seat, playerId) {
-    sendTo(seat, { t: 'start', round, you: playerId, setup, choices, hashes, seats: seatsView() });
+    sendTo(seat, { t: 'start', round, you: playerId, setup, options, choices, hashes, seats: seatsView() });
   }
 
   // === Déroulement ===
@@ -271,8 +273,9 @@ export function createReferee({
     return null;
   }
 
-  // Lance la partie (ou la revanche) avec les présents du salon, puis les joueurs IA nommés
-  function start({ boardEntry, boardName = '', gpGoal = 7500, aiPlayers = [], seed = randomSeed() }) {
+  // Lance la partie (ou la revanche) avec les présents du salon, puis les joueurs IA nommés.
+  // `options` : réglages d'affichage imposés à tous (vitesse des animations), hors du moteur.
+  function start({ boardEntry, boardName = '', gpGoal = 7500, aiPlayers = [], seed = randomSeed(), options: chosen = {} }) {
     const problem = startProblem({ aiPlayers });
     if (problem) return { ok: false, reason: problem };
 
@@ -295,6 +298,7 @@ export function createReferee({
     seats = present;
     for (const seat of seats) Object.assign(seat, { ai: null, silent: false });
     setup = nextSetup;
+    options = clone(chosen);
     game = fresh;
     round++;
     choices = [];
@@ -327,13 +331,14 @@ export function createReferee({
   // Tout ce qu'il faut pour reprendre la partie si la page de l'hôte est rechargée
   function snapshot() {
     return clone({
-      version: SNAPSHOT_VERSION, round, setup, choices, info,
+      version: SNAPSHOT_VERSION, round, setup, options, choices, info,
       seats: seats.map(s => ({ token: s.token, name: s.name, ai: s.ai })),
     });
   }
 
   if (restore && restore.version === SNAPSHOT_VERSION) {
     ({ round, setup, choices, info } = clone(restore));
+    options = clone(restore.options || {});
     seats = restore.seats.map(s => ({
       ...s, peer: null, connected: false, silent: false, lastSeen: 0, fingerprint: null,
     }));
@@ -362,6 +367,8 @@ export function createReferee({
     },
     tick,
     snapshot,
+    // L'hôte arrête : les postes ne chercheront pas à se reconnecter (une coupure, elle, ne prévient pas)
+    end() { broadcast({ t: 'closed' }); },
     close() { transport.close(); },
   };
 }

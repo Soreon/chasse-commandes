@@ -94,6 +94,7 @@
         <button id="btn-quit" class="hud-btn" title="Revenir au menu (la partie est sauvegardée à chaque tour)">Menu</button>
         <button id="btn-pause" class="hud-btn" title="Mettre la partie en pause">Pause</button>
         <button id="btn-speed" class="hud-btn" title="Vitesse des animations et des tours de l'IA">Vitesse ×1</button>
+        <button id="btn-autopilot" class="hud-btn" title="En ligne : l'IA joue à votre place le temps de vous absenter" hidden>Laisser jouer l'IA</button>
         <button id="btn-journal" class="hud-btn" title="Télécharger le journal détaillé de la partie (déroulé du jeu et informations techniques)">Journal</button>
         <button id="btn-follow" class="hud-btn active" title="La caméra suit le joueur dont c'est le tour">Suivi caméra</button>
         <button id="btn-fullscreen" class="hud-btn" title="Afficher le jeu sur tout l'écran" hidden>Plein écran</button>
@@ -147,6 +148,8 @@
 
       <div id="dice-display" class="hidden"></div>
       <div id="notif-stack"></div>
+      <!-- En ligne : connexion avec l'hôte perdue, version différente… -->
+      <div id="online-status" class="hidden"></div>
 
       <div id="message-log">
         <div id="log-entries"></div>
@@ -185,7 +188,7 @@
     <div id="quit-overlay" class="overlay centered hidden">
       <div class="overlay-content">
         <h3>Revenir au menu ?</h3>
-        <p>La partie est sauvegardée au début de chaque tour : vous pourrez la reprendre depuis le menu.</p>
+        <p id="quit-note">La partie est sauvegardée au début de chaque tour : vous pourrez la reprendre depuis le menu.</p>
         <div>
           <button class="overlay-btn danger" id="btn-quit-confirm">Revenir au menu</button>
           <button class="overlay-btn" id="btn-quit-cancel">Continuer la partie</button>
@@ -201,6 +204,8 @@
       <div id="winner-name"></div>
       <div id="winner-reason"></div>
       <div id="final-scores"></div>
+      <p id="victory-online-note" hidden>L'hôte peut lancer une revanche : elle s'ouvrira ici.</p>
+      <button id="btn-rematch" class="menu-btn primary" hidden>Revanche avec les mêmes joueurs</button>
       <button id="btn-victory-journal" class="menu-btn secondary">Télécharger le journal de la partie</button>
       <button id="btn-back-to-menu" class="menu-btn">Retour au menu</button>
     </div>

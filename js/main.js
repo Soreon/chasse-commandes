@@ -7,7 +7,11 @@ import { RULES } from './engine/config.js';
 import { TILE_TYPE_NAMES, countOwnedInZone, countTilesInZone } from './engine/board.js';
 import { CardType, CARD_TYPE_LABELS, getHandDef, selectCardsForHand } from './engine/cards.js';
 import { PLAYER_COLORS, AI_NAMES } from './engine/player.js';
-import { GameController, hasSavedGame, loadSavedGame, clearSavedGame } from './controller.js';
+import { GameController, hasSavedGame, loadSavedGame, clearSavedGame, onlineGame } from './controller.js';
+import { createOnlineSession } from './online/session.js';
+import { broadcastHost, broadcastClient } from './online/broadcast.js';
+import { newToken } from './online/client.js';
+import { engineFingerprint } from './online/sync.js';
 import { Renderer } from './renderer.js';
 import { Renderer3D } from './renderer3dThree.js';
 import { MapBuilder } from './mapBuilder.js';
@@ -29,8 +33,12 @@ const SPEEDS = [1, 2, 4];
 const SETTINGS_KEY = 'chasseCommandes.reglages';
 const MAX_LOG_ENTRIES = 80;
 
-// Partie affichée : { id, game, controller, renderer2d, renderer3d, log, cancelAsk, pick, relabel }
+// Partie affichée : { id, game, controller, renderer2d, renderer3d, log, cancelAsk, pick, relabel, online }
+// (`online` : partie en ligne ; `game` peut alors être remplacée par une partie reconstruite)
 let session = null;
+// Partie en ligne : { role, session (js/online/session.js), seats, lobby, refusal } ; elle survit
+// d'une partie affichée à l'autre (revanche)
+let onlinePlay = null;
 let sessionCounter = 0;
 let boardsData = {};
 
@@ -121,6 +129,7 @@ $('btn-back-builder').addEventListener('click', () => {
   showMenu();
 });
 $('btn-back-to-menu').addEventListener('click', () => {
+  leaveOnline();
   endSession();
   showMenu();
 });
@@ -177,14 +186,15 @@ $('btn-resume').addEventListener('click', () => {
   launch(game);
 });
 
-function launch(game) {
+// online : { client, n, turnIndex, speed } pour une partie en ligne (voir onlineStarted)
+function launch(game, { online = null } = {}) {
   endSession();
   showScreen('game-screen');
   enterFullscreenOnPhone();
   keepScreenAwake(true);
 
   $('goal-value').textContent = gp(game.gpGoal);
-  $('hud-bottom').style.display = game.players.some(p => p.isHuman) ? '' : 'none';
+  $('hud-bottom').style.display = online || game.players.some(p => p.isHuman) ? '' : 'none';
   $('log-entries').innerHTML = '';
   $('notif-stack').innerHTML = '';
   $('dice-display').classList.add('hidden');
@@ -203,7 +213,8 @@ function launch(game) {
   $('debug-pan').value = 0;
   $('debug-pan-val').textContent = 0;
 
-  const controller = new GameController(game, ui, { speed: settings.speed });
+  // En ligne, la vitesse est celle de l'hôte : tout le monde voit la même chose au même moment
+  const controller = new GameController(game, ui, { speed: online ? online.speed : settings.speed, online });
   // Journal détaillé : le moteur note le jeu, SessionLog y ajoute le versant technique
   const log = new SessionLog(game, {
     settings: { ...settings },
@@ -214,12 +225,14 @@ function launch(game) {
   });
   renderer3d.webglRenderer.domElement.addEventListener('webglcontextlost', () => log.error('3d', 'contexte WebGL perdu'));
   renderer3d.webglRenderer.domElement.addEventListener('webglcontextrestored', () => log.ui('contexte WebGL rétabli'));
-  session = { id: ++sessionCounter, game, controller, renderer2d, renderer3d, log, cancelAsk: null, pick: null, relabel: null };
+  session = {
+    id: ++sessionCounter, game, controller, renderer2d, renderer3d, log, cancelAsk: null, pick: null, relabel: null, online: !!online,
+  };
 
   const tooltipEl = $('tile-tooltip');
   const hover = (tileId, x, y, pointerType) => {
-    if (tileId === null) hideTooltip(tooltipEl);
-    else showTooltip(tooltipEl, tileTooltipHTML(game, tileId), x, y, pointerType === 'touch');
+    if (tileId === null || !session) hideTooltip(tooltipEl);
+    else showTooltip(tooltipEl, tileTooltipHTML(session.game, tileId), x, y, pointerType === 'touch');
   };
   renderer3d.onTileHover = hover;
   renderer3d.onTileClick = hover; // au doigt, un appui sur une case affiche ses informations
@@ -284,6 +297,15 @@ function refreshControlButtons() {
   const paused = !!session?.controller.paused;
   $('btn-pause').textContent = paused ? 'Reprendre' : 'Pause';
   $('btn-pause').classList.toggle('active', paused);
+  // En ligne : ni pause ni vitesse (les autres n'attendraient pas, et c'est l'hôte qui règle
+  // la vitesse) ; à la place, laisser l'IA jouer le temps de s'absenter
+  const online = !!session?.online;
+  $('btn-pause').hidden = online;
+  $('btn-speed').hidden = online;
+  const seat = online ? localSeat() : null;
+  $('btn-autopilot').hidden = !seat;
+  $('btn-autopilot').textContent = seat?.ai ? 'Reprendre la main' : 'Laisser jouer l\'IA';
+  $('btn-autopilot').classList.toggle('active', !!seat?.ai);
   const fullscreen = !!document.fullscreenElement;
   $('btn-fullscreen').hidden = !document.fullscreenEnabled;
   $('btn-fullscreen').textContent = fullscreen ? 'Quitter le plein écran' : 'Plein écran';
@@ -297,15 +319,33 @@ function setHudMenu(open) {
 }
 $('btn-hud-menu').addEventListener('click', () => setHudMenu(!$('hud-top').classList.contains('menu-open')));
 
+const QUIT_NOTES = {
+  solo: 'La partie est sauvegardée au début de chaque tour : vous pourrez la reprendre depuis le menu.',
+  host: 'Vous hébergez la partie : en la quittant, vous l\'arrêtez pour tous les joueurs.',
+  guest: 'L\'IA jouera à votre place : la partie continue sans vous.',
+  ended: 'L\'hôte a arrêté la partie.',
+};
+
 $('btn-quit').addEventListener('click', () => {
   setHudMenu(false);
+  $('quit-note').textContent = QUIT_NOTES[session?.online ? onlinePlay?.role || 'ended' : 'solo'];
   $('quit-overlay').classList.remove('hidden');
 });
 $('btn-quit-cancel').addEventListener('click', () => $('quit-overlay').classList.add('hidden'));
 $('btn-quit-confirm').addEventListener('click', () => {
   if (session) session.log.ui('retour au menu');
+  leaveOnline();
   endSession();
   showMenu();
+});
+
+// En ligne : laisser l'IA jouer à sa place, ou reprendre la main
+$('btn-autopilot').addEventListener('click', () => {
+  setHudMenu(false);
+  const seat = localSeat();
+  if (!seat) return;
+  onlinePlay.session.client.setAutopilot(seat.ai === null);
+  session?.log.ui(seat.ai === null ? 'pilote automatique' : 'reprise en main');
 });
 
 // Journal détaillé : partie en cours, partie terminée, ou dernière partie conservée
@@ -401,8 +441,20 @@ async function keepScreenAwake(on) {
     }
   } catch { /* refusé (économie d'énergie, page masquée) : sans gravité */ }
 }
+// En ligne, un onglet resté en arrière-plan a pris du retard (plus d'animation) : à son retour,
+// il saute au tour en cours plutôt que de rejouer tout ce qu'il a manqué
+const CATCH_UP_AFTER_MS = 2000;
+let hiddenSince = null;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && session) keepScreenAwake(true);
+  if (document.visibilityState === 'hidden') {
+    hiddenSince = Date.now();
+    return;
+  }
+  if (session) keepScreenAwake(true);
+  if (session?.online && hiddenSince !== null && Date.now() - hiddenSince > CATCH_UP_AFTER_MS) {
+    session.controller.requestCatchUp();
+  }
+  hiddenSince = null;
 });
 
 // === Place prise par l'interface sur le plateau (téléphone) ===
@@ -546,9 +598,74 @@ function statusChips(game, player) {
   return chips.join('');
 }
 
+// === Joueur de cet appareil ===
+// En solo, c'est le joueur humain (s'il y en a un). En ligne, c'est celui du poste, même quand
+// l'IA joue à sa place : on continue de voir sa main.
+
+function localPlayerId(game) {
+  if (session?.online) return onlinePlay ? onlinePlay.session.client.playerId : null;
+  return game.players.find(p => p.isHuman)?.id ?? null;
+}
+
+// En ligne : présence et contrôle d'un siège humain ({ connected, silent, ai }), sinon null
+function seatOf(playerId) {
+  if (!session?.online || !onlinePlay) return null;
+  return onlinePlay.session.client.seats.find(s => s.playerId === playerId) || null;
+}
+
+function localSeat() {
+  if (!session?.online || !onlinePlay) return null;
+  return seatOf(onlinePlay.session.client.playerId);
+}
+
+// C'est à ce joueur de décider, sur cet appareil
+function decidesHere(game, playerId) {
+  if (session?.online) return !!onlinePlay && onlinePlay.session.client.inControl(playerId);
+  return game.players[playerId].isHuman;
+}
+
+function playerTags(game, p, isCurrent) {
+  const tags = [];
+  if (isCurrent) tags.push('<span class="p-tag turn">joue</span>');
+  if (session?.online && p.id === localPlayerId(game)) tags.push('<span class="p-tag you">vous</span>');
+  const seat = seatOf(p.id);
+  if (!p.isHuman) {
+    if (!isCurrent) tags.push('<span class="p-tag">IA</span>');
+  } else if (seat) {
+    if (!seat.connected) tags.push('<span class="p-tag away" title="La connexion avec ce joueur est coupée">absent</span>');
+    else if (seat.silent) tags.push('<span class="p-tag away" title="Ce joueur ne donne plus signe de vie">muet</span>');
+    if (seat.ai === 'self') tags.push('<span class="p-tag" title="Ce joueur laisse l\'IA jouer à sa place">IA</span>');
+    if (seat.ai === 'host') tags.push('<span class="p-tag" title="L\'hôte a confié cette place à l\'IA">IA</span>');
+  }
+  return tags.join('');
+}
+
+// Hôte d'une partie en ligne : confier à l'IA la place d'un joueur qui ne répond plus, ou la lui rendre
+function hostActions(p) {
+  const seat = seatOf(p.id);
+  if (!seat || onlinePlay?.role !== 'host' || p.eliminated) return '';
+  if (seat.ai === null && (!seat.connected || seat.silent)) {
+    return `<div class="p-actions"><button data-act="take-over" data-player="${p.id}" title="L'IA joue à sa place jusqu'à son retour">Faire jouer l'IA</button></div>`;
+  }
+  if (seat.ai === 'host' && seat.connected && !seat.silent) {
+    return `<div class="p-actions"><button data-act="hand-back" data-player="${p.id}" title="Lui rendre sa place">Rendre sa place</button></div>`;
+  }
+  return '';
+}
+
+$('players-list').addEventListener('click', (e) => {
+  const button = e.target.closest('button[data-act]');
+  if (!button || onlinePlay?.role !== 'host') return;
+  const playerId = Number(button.dataset.player);
+  const { referee } = onlinePlay.session;
+  if (button.dataset.act === 'take-over') referee.takeOver(playerId);
+  else referee.handBack(playerId);
+  session?.log.ui(button.dataset.act, { playerId });
+});
+
 function updateHUD(game) {
   const current = game.currentPlayer;
-  const myTurn = current.isHuman && !game.over;
+  const myTurn = !game.over && decidesHere(game, current.id);
 
   // Barre du haut : numéro du tour et à qui c'est de jouer
   $('turn-number').textContent = game.turnNumber;
@@ -562,8 +679,9 @@ function updateHUD(game) {
   $('action-status').textContent = myTurn ? 'À vous de jouer' : `Tour de ${current.name}`;
   $('action-panel').classList.toggle('my-turn', myTurn);
 
-  // Main du joueur humain (toujours visible, même pendant le tour des autres)
-  const viewer = game.players.find(p => p.isHuman);
+  // Main du joueur de cet appareil (toujours visible, même pendant le tour des autres)
+  const viewerId = localPlayerId(game);
+  const viewer = viewerId === null ? null : game.players[viewerId];
   const handEl = $('hand-cards');
   handEl.innerHTML = '';
   if (viewer) {
@@ -591,10 +709,8 @@ function updateHUD(game) {
       .map(c => `<span class="p-cp ${c}${p.checkpoints[c] ? ' active' : ''}" title="Checkpoint ${checkpointNames[c]} : ${p.checkpoints[c] ? 'activé' : 'à activer'}"></span>`)
       .join('');
     const progress = Math.max(0, Math.min(100, Math.round(net / game.gpGoal * 100)));
-    const tag = isCurrent ? '<span class="p-tag turn">joue</span>' : (p.isHuman ? '' : '<span class="p-tag">IA</span>');
-
     div.innerHTML = `
-      <div class="p-head"><span class="p-dot"></span><span class="p-name">${escapeHtml(p.name)}</span>${tag}</div>
+      <div class="p-head"><span class="p-dot"></span><span class="p-name">${escapeHtml(p.name)}</span>${playerTags(game, p, isCurrent)}</div>
       ${p.eliminated ? '<div class="p-out">En faillite</div>' : `
         <div class="p-money"><span class="p-gp">${gp(p.gp)}</span><span class="p-unit">GP en poche</span></div>
         <div class="p-fortune" title="Fortune = GP en poche + valeur des cases. Objectif : ${gp(game.gpGoal)} GP">
@@ -608,6 +724,7 @@ function updateHUD(game) {
         </div>
         <div class="p-status">${statusChips(game, p)}</div>
       `}
+      ${hostActions(p)}
     `;
     listEl.appendChild(div);
   }
@@ -1096,8 +1213,28 @@ function showVictory(game) {
     scoresEl.appendChild(row);
   });
 
+  // En ligne : l'hôte peut relancer avec les mêmes joueurs ; les autres attendent sa revanche
+  const role = session?.online && onlinePlay ? onlinePlay.role : null;
+  $('btn-rematch').hidden = role !== 'host';
+  $('victory-online-note').textContent = 'L\'hôte peut lancer une revanche : elle s\'ouvrira ici.';
+  $('victory-online-note').hidden = role !== 'guest';
+
   showScreen('victory-screen');
 }
+
+$('btn-rematch').addEventListener('click', () => {
+  const referee = onlinePlay?.session.referee;
+  if (!referee?.setup) return;
+  const { boardEntry, boardName, gpGoal, players } = referee.setup;
+  const result = referee.start({
+    boardEntry, boardName, gpGoal,
+    aiPlayers: players.filter(p => !p.isHuman).map(p => p.name),
+    seed: randomSeed(),
+    options: { speed: settings.speed },
+  });
+  if (!result.ok) $('victory-online-note').textContent = result.reason;
+  $('victory-online-note').hidden = result.ok;
+});
 
 // Interface fournie au chef d'orchestre de la partie (js/controller.js)
 const ui = {
@@ -1150,12 +1287,249 @@ const ui = {
     banner.classList.add('hidden');
   },
   ask: askDecision,
+  // En ligne : la décision a été prise ailleurs (l'IA a pris la place, ou l'hôte a tranché)
+  cancelAsk() {
+    if (session?.cancelAsk) session.cancelAsk();
+  },
   showMessage,
   showVictory,
   persistJournal() {
     if (session) session.log.persist();
   },
+  // En ligne : la partie affichée a été reconstruite à partir de la liste des choix
+  replaceGame(game, reason) {
+    if (!session) return;
+    session.game = game;
+    session.log.adopt(game, reason);
+    if (reason === 'retard') showNotif('⏩', 'Retour au tour en cours');
+    else showNotif('🔄', 'Partie resynchronisée avec l\'hôte', 'negative');
+  },
+  onlineFailure() {
+    setOnlineStatus('Votre version du jeu diffère de celle de l\'hôte : rechargez la page pour continuer.');
+  },
 };
+
+// === Partie en ligne ===
+// Le menu (salon, code à partager) viendra avec le transport réseau. En attendant, une partie se
+// joue entre deux onglets de ce navigateur, depuis la console (voir enLigneDev plus bas).
+
+const TOKEN_KEY = 'chasseCommandes.jeton';
+const REFEREE_KEY = 'chasseCommandes.arbitre';
+
+// Identité de cet onglet : elle survit au rechargement de la page (sessionStorage), ce qui permet
+// de retrouver sa place ; deux onglets ont chacun la leur
+function deviceToken() {
+  try {
+    let token = sessionStorage.getItem(TOKEN_KEY);
+    if (!token) {
+      token = newToken();
+      sessionStorage.setItem(TOKEN_KEY, token);
+    }
+    return token;
+  } catch {
+    return newToken();
+  }
+}
+
+// Partie tenue par l'arbitre de cet onglet, pour la reprendre si la page est rechargée
+function storeReferee(state) {
+  try {
+    if (state) sessionStorage.setItem(REFEREE_KEY, JSON.stringify(state));
+    else sessionStorage.removeItem(REFEREE_KEY);
+  } catch { /* stockage indisponible : pas de reprise possible */ }
+}
+
+function storedReferee() {
+  try {
+    return JSON.parse(sessionStorage.getItem(REFEREE_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+// Empreinte du moteur, calculée une fois (une courte partie entre IA : ~0,1 s) sur un plateau
+// que tout le monde a
+let fingerprint = null;
+function deviceFingerprint() {
+  if (!fingerprint) {
+    const boardName = boardsData.Moisson ? 'Moisson' : Object.keys(boardsData).sort()[0];
+    fingerprint = engineFingerprint({ boardEntry: boardsData[boardName], boardName });
+  }
+  return fingerprint;
+}
+
+function setOnlineStatus(text) {
+  $('online-status').textContent = text || '';
+  $('online-status').classList.toggle('hidden', !text);
+}
+
+// role 'host' : remote = transport des postes distants ; role 'guest' : connect = () => transport
+function openOnline({ role, name, remote = null, connect = null, restore = null }) {
+  leaveOnline();
+  const play = { role, session: null, seats: [], lobby: null, refusal: null };
+  const current = () => onlinePlay === play;
+  play.session = createOnlineSession({
+    role, remote, connect, name, restore,
+    token: deviceToken(),
+    fingerprint: deviceFingerprint(),
+    onSnapshot: state => storeReferee(state),
+    on: {
+      lobby: (lobby) => { if (current()) play.lobby = lobby; },
+      start: (info) => { if (current()) onlineStarted(play, info); },
+      seats: (seats) => { if (current()) onlineSeats(play, seats); },
+      refused: (reason, n) => {
+        if (!current()) return;
+        if (n === undefined) play.refusal = reason;
+        showNotif('⛔', reason, 'negative');
+      },
+      hostSilent: (silent) => { if (current()) setOnlineStatus(silent ? 'L\'hôte ne répond plus…' : ''); },
+      hostLeft: () => { if (current()) setOnlineStatus('Connexion avec l\'hôte perdue : nouvelle tentative…'); },
+      reconnected: () => { if (current()) setOnlineStatus(''); },
+      closed: () => { if (current()) onlineClosed(); },
+      mismatch: () => { if (current() && session?.online) session.controller.requestRebuild('écart'); },
+      playerMismatch: (playerId, turn) => session?.log.ui('écart chez un joueur', { playerId, turn }),
+      error: (message) => { if (current()) setOnlineStatus(message); },
+    },
+  });
+  onlinePlay = play;
+  return play;
+}
+
+// Quitter la partie en ligne : un invité laisse sa place à l'IA, l'hôte arrête la partie
+function leaveOnline() {
+  if (!onlinePlay) return;
+  const play = onlinePlay;
+  onlinePlay = null;
+  play.session.leave();
+  if (play.role === 'host') storeReferee(null);
+  setOnlineStatus('');
+}
+
+// L'hôte a arrêté la partie (invité) : on fige le plateau et on propose de revenir au menu
+function onlineClosed() {
+  onlinePlay = null;
+  setOnlineStatus('');
+  const text = 'L\'hôte a arrêté la partie.';
+  if (!session) {
+    // Encore au salon : pour l'instant, il n'a pas d'écran à lui
+    showNotif('⛔', text, 'negative');
+    return;
+  }
+  session.log.ui('partie arrêtée par l\'hôte');
+  if ($('victory-screen').classList.contains('active')) {
+    $('victory-online-note').textContent = text;
+    $('victory-online-note').hidden = false;
+    return;
+  }
+  session.controller.abort();
+  if (session.cancelAsk) session.cancelAsk();
+  if (session.pick) session.pick.finish(null);
+  closeBanner();
+  setActionButtons(null);
+  const content = openModal('<h3></h3><button class="overlay-btn" data-act="menu">Revenir au menu</button>');
+  content.querySelector('h3').textContent = text;
+  content.querySelector('[data-act=menu]').addEventListener('click', () => {
+    endSession();
+    showMenu();
+  });
+}
+
+// La partie arrive : au début, à une revanche, ou au retour dans une partie en cours
+function onlineStarted(play, { newGame, conflict }) {
+  const { client } = play.session;
+  if (newGame || !session?.online) {
+    const built = onlineGame(client);
+    if (!built) {
+      ui.onlineFailure();
+      return;
+    }
+    launch(built.game, { online: { client, n: built.n, turnIndex: built.turnIndex, speed: client.options.speed || 1 } });
+    client.ready();
+  } else if (conflict) {
+    session.controller.requestRebuild('conflit');
+  } else {
+    // Retour dans la même partie : elle continue ; si elle a pris du retard, on saute au tour en cours
+    client.ready();
+    session.controller.requestCatchUp();
+  }
+}
+
+// Présence et contrôle des sièges : prévenir de ce qui change, et rafraîchir l'affichage
+function onlineSeats(play, seats) {
+  const before = new Map(play.seats.map(s => [s.playerId, s]));
+  play.seats = seats;
+  if (!session?.online) return;
+  const me = play.session.client.playerId;
+  for (const seat of seats) {
+    const was = before.get(seat.playerId);
+    if (!was || seat.playerId === me) continue;
+    const away = s => !s.connected || s.silent;
+    if (away(seat) && !away(was)) showNotif('⚠️', `${seat.name} ne répond plus`, 'negative');
+    if (!away(seat) && away(was)) showNotif('✅', `${seat.name} est de retour`);
+    if (seat.ai !== was.ai) {
+      if (seat.ai === 'host') showNotif('🤖', `L'IA joue pour ${seat.name}`);
+      else if (seat.ai === 'self') showNotif('🤖', `${seat.name} laisse jouer l'IA`);
+      else showNotif('🎮', `${seat.name} reprend la main`);
+    }
+  }
+  updateHUD(session.game);
+  refreshControlButtons();
+}
+
+// Lance la partie du salon (hôte). plateau : nom d'un plateau, ou « custom:nom » pour un plateau perso
+function startOnlineGame({ plateau, objectif = 7500, ia = 0 } = {}) {
+  const referee = onlinePlay?.session.referee;
+  if (!referee) return { ok: false, reason: 'Seul l\'hôte lance la partie.' };
+  const boardName = plateau || (boardsData.Moisson ? 'Moisson' : Object.keys(boardsData)[0]);
+  const isCustom = boardName.startsWith('custom:');
+  const name = isCustom ? boardName.substring(7) : boardName;
+  const boardEntry = isCustom ? MapBuilder.getCustomBoards()[name] : boardsData[name];
+  if (!boardEntry) return { ok: false, reason: 'Plateau introuvable.' };
+  return referee.start({
+    boardEntry, boardName: name, gpGoal: objectif,
+    aiPlayers: AI_NAMES.slice(0, ia),
+    seed: randomSeed(),
+    options: { speed: settings.speed },
+  });
+}
+
+// Essai entre deux onglets, en local seulement. Dans la console :
+//   onglet 1 : enLigneDev.heberger('Ana')      onglet 2 : enLigneDev.rejoindre('Bo')
+//   onglet 1 : enLigneDev.lancer({ ia: 1 })    (plateau, objectif : voir startOnlineGame)
+//   enLigneDev.etat() pour voir le salon ; un hôte qui recharge sa page : enLigneDev.heberger('Ana', { reprendre: true })
+if (['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+  const CHANNEL = 'chasse-commandes-essai';
+  window.enLigneDev = {
+    heberger(name = 'Hôte', { reprendre = false } = {}) {
+      openOnline({ role: 'host', name, remote: broadcastHost(CHANNEL), restore: reprendre ? storedReferee() : null });
+      return 'Salon ouvert : rejoignez-le depuis un autre onglet.';
+    },
+    rejoindre(name = 'Invité') {
+      openOnline({ role: 'guest', name, connect: () => broadcastClient(CHANNEL) });
+      return 'Demande de place envoyée.';
+    },
+    lancer: options => startOnlineGame(options),
+    etat() {
+      if (!onlinePlay) return null;
+      const { client, referee } = onlinePlay.session;
+      return {
+        role: onlinePlay.role,
+        salon: onlinePlay.lobby?.players || null,
+        refus: onlinePlay.refusal,
+        partie: client.round,
+        joueur: client.playerId,
+        sieges: client.seats,
+        choix: referee ? referee.choices.length : client.choices.length,
+        tourArbitre: client.latestTurn,
+      };
+    },
+    quitter() {
+      leaveOnline();
+      endSession();
+      showMenu();
+    },
+  };
+}
 
 loadBoards();
 showMenu();

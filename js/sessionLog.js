@@ -72,6 +72,22 @@ export class SessionLog {
     this._startPerfSampling();
   }
 
+  // Partie en ligne reconstruite (écart avec l'arbitre, retard à rattraper) : le journal suit la
+  // nouvelle partie, qui contient le déroulé complet depuis le début. Les relevés techniques
+  // d'avant (fluidité, actions) restent dans l'ancien journal ; l'environnement est recopié.
+  adopt(game, reason) {
+    const previous = this.journal;
+    this.journal = game.journal;
+    this.journal.clock = previous.clock;
+    this.journal.meta.startedAt = previous.meta.startedAt;
+    const env = previous.entries.find(e => e.type === 'env');
+    if (env) {
+      const { n, t, turn, type, ...data } = env;
+      this.journal.add('env', data);
+    }
+    this.journal.add('ui', { action: 'partie reconstruite', reason });
+  }
+
   // Action du joueur sur l'interface
   ui(action, data = {}) {
     if (this._disposed) return;

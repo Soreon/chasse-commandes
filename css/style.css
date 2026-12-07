@@ -441,6 +441,15 @@ body {
   background: rgba(255, 255, 255, 0.07);
 }
 .p-tag.turn { color: #1a1400; background: var(--accent-gold); }
+/* En ligne : le joueur de cet appareil, et ceux qui ne répondent plus */
+.p-tag.you { color: var(--text-primary); background: rgba(255, 255, 255, 0.18); }
+.p-tag.away { color: #2a1000; background: #f0a35a; }
+.p-actions { display: flex; gap: 6px; margin-top: 6px; }
+.p-actions button {
+  flex: 1; padding: 4px 8px; border-radius: 7px; border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.08); color: var(--text-primary); font-size: 0.75rem; cursor: pointer;
+}
+.p-actions button:hover { background: rgba(255, 255, 255, 0.16); }
 .p-out { color: var(--accent-red); font-size: 0.78rem; }
 
 /* Argent en poche : le chiffre principal */
@@ -1013,6 +1022,15 @@ body {
   z-index: 60; pointer-events: none;
 }
 #dice-display.hidden { display: none; }
+
+#online-status {
+  position: absolute; bottom: calc(var(--inset-bottom, 0px) + 12px); left: 50%; transform: translateX(-50%); z-index: 56;
+  max-width: calc(100% - 24px); padding: 8px 16px; border-radius: 10px;
+  background: #5a2a00; border: 1px solid #f0a35a; color: #ffe2c4; font-size: 0.9rem; text-align: center;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6); pointer-events: none;
+}
+#online-status.hidden { display: none; }
+#victory-online-note { color: var(--text-secondary); margin: 0.5rem 0; }
 
 #notif-stack {
   position: absolute; top: 70px; left: 50%; transform: translateX(-50%); z-index: 55;

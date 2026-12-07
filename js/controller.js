@@ -11,12 +11,22 @@
 //   animateCubeBreak(effect, ms)    -> Promise, un Prize Cube se brise et paie son cavalier
 //   announce(event, ms, tileMs)     -> Promise, annonce une main ou une capture, puis montre les cases gagnées
 //   ask(request, game)              -> Promise<choix>, décision d'un joueur humain
+//   cancelAsk()                     retire la décision posée (en ligne : le choix est arrivé d'ailleurs)
 //   showMessage(text)               -> Promise, message à valider
 //   showVictory(game)               écran de fin
 //   persistJournal()                conserve le journal détaillé (appelé à chaque début de tour)
+//   replaceGame(game, reason)       en ligne : la partie affichée a été reconstruite
+//   onlineFailure(reason)           en ligne : ce poste ne peut pas suivre la partie
+//
+// En ligne (option `online`), les choix viennent de l'arbitre par le poste (js/online/client.js),
+// y compris ceux du joueur de cet appareil, une fois diffusés. Rien n'est sauvegardé : c'est
+// l'arbitre qui tient la partie. Le contrôleur vérifie chaque début de tour, et reconstruit la
+// partie à partir de la liste des choix si elle s'est écartée de celle de l'arbitre, ou pour
+// rattraper son retard (onglet resté en arrière-plan).
 
 import { decide } from './engine/ai.js';
 import { Game, SAVE_VERSION } from './engine/game.js';
+import { fromWire, rebuild, stateHash } from './online/sync.js';
 
 const SAVE_KEY = 'chasseCommandes.partie';
 
@@ -58,8 +68,19 @@ export function clearSavedGame() {
   } catch { /* stockage indisponible */ }
 }
 
+// Partie en ligne prête à être affichée, reconstruite à partir de ce que le poste a reçu : arrêtée
+// au début du dernier tour atteint par l'arbitre. -> { game, n, turnIndex } ou null si ce poste
+// n'obtient pas la même partie que l'arbitre (version du jeu différente).
+export function onlineGame(client) {
+  const result = rebuild(client.setup, client.choices, {
+    untilTurn: Math.max(0, client.latestTurn), hashes: client.hashes, journal: true,
+  });
+  return result.mismatch === null ? result : null;
+}
+
 export class GameController {
-  constructor(game, ui, { speed = 1 } = {}) {
+  // online : { client, n, turnIndex } pour une partie en ligne, telle que onlineGame() l'a rendue
+  constructor(game, ui, { speed = 1, online = null } = {}) {
     this.game = game;
     this.ui = ui;
     this.speed = speed;
@@ -67,6 +88,12 @@ export class GameController {
     this.aborted = false;
     this._resumeWaiters = [];
     this._firstTurn = true;
+
+    this.online = online ? { client: online.client } : null;
+    this._n = online ? online.n : 0;                  // prochain choix de la liste
+    this._turnIndex = online ? online.turnIndex : 0;  // prochain début de tour
+    this._rebuildReason = null;                       // reconstruction demandée, et pourquoi
+    this._catchUp = false;                            // rattraper le retard au prochain début de tour
   }
 
   setSpeed(speed) {
@@ -74,6 +101,7 @@ export class GameController {
   }
 
   setPaused(paused) {
+    if (this.online) return; // les autres joueurs n'attendraient pas
     this.paused = paused;
     if (!paused) this._releaseWaiters();
   }
@@ -82,6 +110,17 @@ export class GameController {
   abort() {
     this.aborted = true;
     this._releaseWaiters();
+  }
+
+  // En ligne : reconstruire la partie au prochain arrêt (écart constaté, liste de choix contredite)
+  requestRebuild(reason) {
+    if (this.online) this._rebuildReason = reason;
+  }
+
+  // En ligne : si l'arbitre a de l'avance, sauter au dernier tour au lieu de tout rejouer à l'écran
+  // (après un passage en arrière-plan ou une reconnexion)
+  requestCatchUp() {
+    if (this.online) this._catchUp = true;
   }
 
   _releaseWaiters() {
@@ -94,9 +133,11 @@ export class GameController {
     return base / this.speed;
   }
 
-  // Attend `base` ms (à la vitesse courante), puis tant que la partie est en pause
+  // Attend `base` ms (à la vitesse courante), puis tant que la partie est en pause. Une attente de
+  // moins d'une milliseconde n'en est pas une (et un minuteur durerait davantage).
   async wait(base) {
-    if (base > 0) await new Promise(resolve => setTimeout(resolve, this.ms(base)));
+    const ms = this.ms(base);
+    if (ms >= 1) await new Promise(resolve => setTimeout(resolve, ms));
     while (this.paused && !this.aborted) {
       await new Promise(resolve => this._resumeWaiters.push(resolve));
     }
@@ -121,11 +162,37 @@ export class GameController {
     }
   }
 
+  // Ce joueur décide-t-il sur cet appareil ?
+  _isLocal(playerId) {
+    return this.online ? this.online.client.inControl(playerId) : this.game.players[playerId].isHuman;
+  }
+
+  // Remplace la partie affichée par celle que donne la liste des choix. Retourne false si ce poste
+  // ne retrouve pas la partie de l'arbitre : il ne peut plus la suivre.
+  _rebuild() {
+    const reason = this._rebuildReason;
+    this._rebuildReason = null;
+    const result = onlineGame(this.online.client);
+    if (!result) {
+      this.ui.onlineFailure('version');
+      this.abort();
+      return false;
+    }
+    this.game = result.game;
+    this._n = result.n;
+    this._turnIndex = result.turnIndex;
+    this.ui.replaceGame(this.game, reason);
+    this.online.client.ready();
+    return true;
+  }
+
   async run() {
-    const { game, ui } = this;
-    if (!game.pending) game.start();
+    if (!this.game.pending) this.game.start();
 
     while (!this.aborted) {
+      if (this._rebuildReason && !this._rebuild()) return;
+      const { game, ui } = this;
+
       const announcements = this._flushEvents();
       ui.sync(game);
       // Mains jouées, captures : annonce et effet visuel, pour comprendre ce qui se passe
@@ -140,9 +207,12 @@ export class GameController {
       if (!request) break;
 
       let choice;
+      let received = null;
       if (request.kind === 'effect') {
         await this._playEffect(request);
         if (request.type === 'gameOver') return;
+      } else if (this.online) {
+        received = await this._onlineChoice(request);
       } else {
         const player = game.players[request.playerId];
         if (player.isHuman) {
@@ -155,16 +225,39 @@ export class GameController {
 
       await this.wait(0);
       if (this.aborted) return;
+      // Reconstruction demandée entre-temps : ce qui était en cours appartient à l'ancienne partie
+      if (this._rebuildReason) continue;
+      if (received) {
+        // Le hasard tel que l'arbitre l'a laissé : l'IA en consomme pour décider
+        game.rng.setState(received.r);
+        choice = fromWire(received.v);
+        this._n++;
+      }
       game.resume(choice);
     }
+  }
+
+  // Le choix suivant de la liste, posé d'abord au joueur si c'est à lui. -> { n, v, r }
+  async _onlineChoice(request) {
+    const { client } = this.online;
+    if (request.type === 'turn' && !client.inControl(request.playerId)) await this.wait(TIMING.aiThink);
+    return client.decide(this._n, request, {
+      // Une question fermée parce qu'on quitte la partie ne doit pas partir comme une réponse
+      ask: r => this.ui.ask(r, this.game).then(value => (this.aborted ? new Promise(() => {}) : value)),
+      cancel: () => this.ui.cancelAsk(),
+    });
   }
 
   async _playEffect(effect) {
     const { game, ui } = this;
     switch (effect.type) {
       case 'turnStart':
-        // Seul moment où tout l'état tient dans les données : on sauvegarde ici
-        this._save();
+        if (this.online) {
+          if (!this._checkTurn()) return;
+        } else {
+          // Seul moment où tout l'état tient dans les données : on sauvegarde ici
+          this._save();
+        }
         ui.persistJournal();
         if (!this._firstTurn) await this.wait(TIMING.betweenTurns);
         this._firstTurn = false;
@@ -183,13 +276,27 @@ export class GameController {
         await ui.animateCubeBreak(effect, this.ms(TIMING.cubeBreak));
         break;
       case 'message':
-        if (game.players[effect.playerId].isHuman) await ui.showMessage(effect.text);
+        if (this._isLocal(effect.playerId)) await ui.showMessage(effect.text);
         break;
       case 'gameOver':
-        clearSavedGame();
+        if (!this.online) clearSavedGame();
         ui.persistJournal();
         ui.showVictory(game);
         break;
     }
+  }
+
+  // En ligne, au début d'un tour : compare l'état à celui de l'arbitre, et saute au dernier tour
+  // s'il faut rattraper un retard. Retourne false si une reconstruction est demandée.
+  _checkTurn() {
+    const { client } = this.online;
+    client.checkTurn(this._turnIndex, stateHash(this.game)); // un écart demande une reconstruction
+    if (this._catchUp) {
+      this._catchUp = false;
+      if (client.latestTurn > this._turnIndex) this._rebuildReason = 'retard';
+    }
+    if (this._rebuildReason) return false;
+    this._turnIndex++;
+    return true;
   }
 }

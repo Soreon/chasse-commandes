@@ -34,6 +34,7 @@ export function createClient({
   onRefused = () => {},     // (reason, n) place refusée (n absent), ou choix n refusé
   onHostSilent = () => {},  // (silent) l'hôte ne donne plus de nouvelles, ou de nouveau
   onHostLeft = () => {},    // la connexion avec l'hôte est fermée
+  onClosed = () => {},      // l'hôte a arrêté la partie (la connexion est fermée, sans retour)
   onMismatch = () => {},    // (turn) l'état de ce poste diffère de celui de l'arbitre à ce tour
 } = {}) {
   let link = null;
@@ -45,6 +46,7 @@ export function createClient({
   let lobby = null;
   let round = 0;
   let setup = null;
+  let options = {};
   let playerId = null;
   let seats = [];
   let choices = [];         // choix connus, rangés par numéro
@@ -92,6 +94,13 @@ export function createClient({
     askForSeat();
   }
 
+  function close() {
+    stopRetries();
+    const previous = link;
+    link = null;
+    try { previous.close(); } catch { /* déjà fermée */ }
+  }
+
   function heardFromHost() {
     lastHeard = now();
     if (hostSilent) {
@@ -126,6 +135,9 @@ export function createClient({
         answered = true;
         stopRetries();
         return onRefused(message.reason);
+      case 'closed':
+        close(); // la fermeture du lien qui suit n'est pas une coupure
+        return onClosed();
     }
   }
 
@@ -143,6 +155,7 @@ export function createClient({
 
     round = message.round;
     setup = message.setup;
+    options = message.options || {};
     playerId = message.you;
     seats = message.seats;
     choices = message.choices.slice();
@@ -198,7 +211,7 @@ export function createClient({
     return choices[n] ? Promise.resolve(choices[n]) : waitFor(choiceWaiters, n);
   }
 
-  // Le joueur de ce poste a-t-il la main ? Un joueur IA n'a pas de siège.
+  // Ce joueur est-il celui de ce poste, aux commandes (siège non confié à l'IA) ?
   function inControl(id) {
     if (id !== playerId) return false;
     const seat = seats.find(s => s.playerId === id);
@@ -252,6 +265,7 @@ export function createClient({
   return {
     get round() { return round; },
     get setup() { return setup; },
+    get options() { return options; },
     get playerId() { return playerId; },
     get seats() { return seats; },
     get lobby() { return lobby; },
@@ -270,6 +284,7 @@ export function createClient({
 
     decide,
     waitChoice,
+    inControl,
     checkTurn,
     // À dire après s'être reconstruit et vérifié : un siège confié à l'IA pendant l'absence revient
     ready() { send({ t: 'ready', round }); },
@@ -293,11 +308,6 @@ export function createClient({
       try { previous.close(); } catch { /* déjà fermée */ }
       attach(next);
     },
-    close() {
-      stopRetries();
-      const previous = link;
-      link = null;
-      try { previous.close(); } catch { /* déjà fermée */ }
-    },
+    close,
   };
 }

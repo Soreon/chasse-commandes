@@ -149,7 +149,7 @@ async function playingRoom({ humans = 2, aiPlayers = ['Terra'], seed = 7, now, r
     // Un par un : l'ordre d'arrivée fixe les numéros des joueurs
     await until(() => referee.players.length === i + 1, 'arrivée au salon');
   }
-  const started = referee.start({ ...BOARD, gpGoal: GOAL, aiPlayers, seed });
+  const started = referee.start({ ...BOARD, gpGoal: GOAL, aiPlayers, seed, options: { speed: 2 } });
   assert.ok(started.ok, started.reason);
   return { hub, referee, devices, events };
 }
@@ -231,6 +231,7 @@ test('deux postes et une IA jouent exactement la même partie que l\'arbitre', a
   const { referee, devices } = await playingRoom({ humans: 2, aiPlayers: ['Terra'] });
   await bothEndsMatch(referee, devices);
   for (const device of devices) {
+    assert.deepEqual(device.client.options, { speed: 2 }, "réglages de l'hôte reçus");
     assert.ok(device.asked > 10, `${device.name} n'a presque jamais eu la main`);
     assert.deepEqual(device.mismatches, []);
   }
@@ -514,6 +515,7 @@ test('l\'hôte recharge sa page : la partie reprend avec les mêmes joueurs', as
   const hub = newHub();
   const revived = createReferee({ transport: hub.host, fingerprint: FINGERPRINT, restore: saved });
   assert.equal(revived.round, referee.round);
+  assert.deepEqual(saved.options, { speed: 2 });
   assert.equal(revived.choices.length, saved.choices.length);
   for (const device of devices) device.client.reconnect(hub.connect());
 
