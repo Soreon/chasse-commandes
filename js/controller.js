@@ -52,6 +52,17 @@ export function hasSavedGame() {
   }
 }
 
+// Résumé de la partie sauvegardée, pour le menu : { boardName, turn, names } ou null
+export function savedGameSummary() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (!data || data.version !== SAVE_VERSION) return null;
+    return { boardName: data.boardName, turn: data.turnNumber, names: (data.players || []).map(p => p.name) };
+  } catch {
+    return null;
+  }
+}
+
 export function loadSavedGame() {
   try {
     const raw = localStorage.getItem(SAVE_KEY);

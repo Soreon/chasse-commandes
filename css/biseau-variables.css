@@ -1,0 +1,268 @@
+/* Chasse-Commandes · style Biseau
+   Variables CSS : palette, typographie, espacements, rayons, reliefs et mouvement.
+   Thème sombre par défaut ; thème clair avec data-theme="clair" sur <html>,
+   ou automatiquement quand le système est en clair et que data-theme est absent.
+   Polices : Pixelify Sans (titres, nombres, étiquettes) et Rubik (texte), sur Google Fonts. */
+
+/* ---------- Thème sombre (défaut) ---------- */
+:root {
+  /* Surfaces */
+  --cc-fond:                    #23263f; /* Fond de l'écran */
+  --cc-plaque:                  #2c3052; /* Barres, fenêtres, bandeaux, fiches */
+  --cc-plaque-haute:            #363b63; /* Boutons secondaires */
+  --cc-carte:                   #363b63; /* Cartes et encarts */
+  --cc-creux:                   #1f2240; /* Champs, choix enfoncé, désactivé */
+  --cc-piste:                   #15172a; /* Jauges, étiquettes foncées */
+  --cc-trait:                   #0b0c18; /* Bordure pixel de 2 px */
+  --cc-lumiere:                 #4f5690; /* Arête éclairée du biseau */
+  --cc-ombre:                   #1b1d33; /* Arête ombrée du biseau */
+  --cc-voile:                   rgba(11,12,24,.42); /* Voile sur le plateau sous une fenêtre */
+  /* Texte */
+  --cc-encre:                   #f5f3ff; /* Texte principal, contour du focus */
+  --cc-encre-douce:             #d4d6ee; /* Texte secondaire */
+  --cc-encre-pale:              #b2b6d8; /* Étiquettes, unités */
+  --cc-accent:                  #ffd84d; /* Texte mis en avant, valeurs */
+  --cc-encre-piste:             #f5f3ff; /* Texte posé sur la piste */
+  --cc-or-icone:                #ffd84d; /* Icônes de pièce et de couronne */
+  --cc-valeur-absente:          #6a6f99; /* Joker sans valeur */
+  /* États */
+  --cc-selection:               #ffd84d; /* Cadre d'un objet choisi */
+  --cc-selection-fond:          #3f4577; /* Fond d'un objet choisi */
+  --cc-tour-fond:               #2c3052; /* Fiche du joueur qui joue */
+  --cc-erreur:                  #ffa093; /* Erreur, GP manquants, effet subi */
+  --cc-succes:                  #6fe3a0; /* Gain, validation */
+  --cc-alerte:                  #ffb36b; /* Joueur qui ne répond plus */
+  --cc-info:                    #8fd0ff; /* Note d'information */
+  /* Couleurs du jeu qui changent avec le thème */
+  --cc-joueur-bleu-jauge:       #4a9eff;
+  --cc-joueur-rouge-jauge:      #ff6b6b;
+  --cc-joueur-vert-jauge:       #50e890;
+  --cc-courbe-bleu:             #4a9eff;
+  --cc-courbe-rouge:            #cc3838;
+  --cc-courbe-vert:             #2bb970;
+  --cc-effet-bouclier:          #8fd0ff;
+  --cc-effet-etourdi:           #ffd84d;
+  --cc-effet-booster:           #ffa45c;
+  --cc-effet-confusion:         #c8a4ff;
+  --cc-effet-double-peage:      #6fe3a0;
+  --cc-checkpoint-rouge:        #ff6b6b;
+  --cc-checkpoint-bleu:         #4a9eff;
+  --cc-checkpoint-jaune:        #ffd84d;
+  --cc-checkpoint-vert:         #50e890;
+  --cc-checkpoint-rouge-ombre:  #c94848;
+  --cc-checkpoint-bleu-ombre:   #2f6fc4;
+  --cc-checkpoint-jaune-ombre:  #c98a00;
+  --cc-checkpoint-vert-ombre:   #2a9c5f;
+}
+
+/* ---------- Thème clair ---------- */
+[data-theme="clair"] {
+  /* Surfaces */
+  --cc-fond:                    #e9dfca;
+  --cc-plaque:                  #f2e9d6;
+  --cc-plaque-haute:            #e6d9bd;
+  --cc-carte:                   #f7f0e2;
+  --cc-creux:                   #e2d3b4;
+  --cc-piste:                   #3b2f22;
+  --cc-trait:                   #3b2f22;
+  --cc-lumiere:                 #fffaf0;
+  --cc-ombre:                   #cbb894;
+  --cc-voile:                   rgba(46,36,24,.34);
+  /* Texte */
+  --cc-encre:                   #2e2418;
+  --cc-encre-douce:             #4a3d2c;
+  --cc-encre-pale:              #66573f;
+  --cc-accent:                  #7d4c00;
+  --cc-encre-piste:             #fff6e2;
+  --cc-or-icone:                #c98a00;
+  --cc-valeur-absente:          #a8997e;
+  /* États */
+  --cc-selection:               #f0b400;
+  --cc-selection-fond:          #fff0c2;
+  --cc-tour-fond:               #fff0c2;
+  --cc-erreur:                  #a8231b;
+  --cc-succes:                  #17693b;
+  --cc-alerte:                  #944200;
+  --cc-info:                    #1858ad;
+  /* Couleurs du jeu qui changent avec le thème */
+  --cc-joueur-bleu-jauge:       #2f7de0;
+  --cc-joueur-rouge-jauge:      #e04848;
+  --cc-joueur-vert-jauge:       #1fae63;
+  --cc-courbe-bleu:             #2f7de0;
+  --cc-courbe-rouge:            #b52d2d;
+  --cc-courbe-vert:             #1f9e5a;
+  --cc-effet-bouclier:          #1858ad;
+  --cc-effet-etourdi:           #946100;
+  --cc-effet-booster:           #c4501a;
+  --cc-effet-confusion:         #7a46d8;
+  --cc-effet-double-peage:      #17693b;
+  --cc-checkpoint-rouge:        #e04848;
+  --cc-checkpoint-bleu:         #2f7de0;
+  --cc-checkpoint-jaune:        #f0b400;
+  --cc-checkpoint-vert:         #1fae63;
+  --cc-checkpoint-rouge-ombre:  #a83030;
+  --cc-checkpoint-bleu-ombre:   #1f5fae;
+  --cc-checkpoint-jaune-ombre:  #b07c00;
+  --cc-checkpoint-vert-ombre:   #157a45;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    /* Surfaces */
+    --cc-fond:                    #e9dfca;
+    --cc-plaque:                  #f2e9d6;
+    --cc-plaque-haute:            #e6d9bd;
+    --cc-carte:                   #f7f0e2;
+    --cc-creux:                   #e2d3b4;
+    --cc-piste:                   #3b2f22;
+    --cc-trait:                   #3b2f22;
+    --cc-lumiere:                 #fffaf0;
+    --cc-ombre:                   #cbb894;
+    --cc-voile:                   rgba(46,36,24,.34);
+    /* Texte */
+    --cc-encre:                   #2e2418;
+    --cc-encre-douce:             #4a3d2c;
+    --cc-encre-pale:              #66573f;
+    --cc-accent:                  #7d4c00;
+    --cc-encre-piste:             #fff6e2;
+    --cc-or-icone:                #c98a00;
+    --cc-valeur-absente:          #a8997e;
+    /* États */
+    --cc-selection:               #f0b400;
+    --cc-selection-fond:          #fff0c2;
+    --cc-tour-fond:               #fff0c2;
+    --cc-erreur:                  #a8231b;
+    --cc-succes:                  #17693b;
+    --cc-alerte:                  #944200;
+    --cc-info:                    #1858ad;
+    /* Couleurs du jeu qui changent avec le thème */
+    --cc-joueur-bleu-jauge:       #2f7de0;
+    --cc-joueur-rouge-jauge:      #e04848;
+    --cc-joueur-vert-jauge:       #1fae63;
+    --cc-courbe-bleu:             #2f7de0;
+    --cc-courbe-rouge:            #b52d2d;
+    --cc-courbe-vert:             #1f9e5a;
+    --cc-effet-bouclier:          #1858ad;
+    --cc-effet-etourdi:           #946100;
+    --cc-effet-booster:           #c4501a;
+    --cc-effet-confusion:         #7a46d8;
+    --cc-effet-double-peage:      #17693b;
+    --cc-checkpoint-rouge:        #e04848;
+    --cc-checkpoint-bleu:         #2f7de0;
+    --cc-checkpoint-jaune:        #f0b400;
+    --cc-checkpoint-vert:         #1fae63;
+    --cc-checkpoint-rouge-ombre:  #a83030;
+    --cc-checkpoint-bleu-ombre:   #1f5fae;
+    --cc-checkpoint-jaune-ombre:  #b07c00;
+    --cc-checkpoint-vert-ombre:   #157a45;
+  }
+}
+
+/* ---------- Valeurs communes aux deux thèmes ---------- */
+:root {
+  /* Bouton principal et repères posés sur le plateau */
+  --cc-or:                      #ffcc3d; /* Bouton principal */
+  --cc-or-clair:                #fff0b0; /* Arête éclairée du bouton principal */
+  --cc-or-fonce:                #d98e00; /* Arête ombrée du bouton principal */
+  --cc-or-encre:                #2a1c00; /* Texte du bouton principal */
+  --cc-repere:                  #ffd84d; /* Repères et flèches posés sur le plateau */
+  --cc-encre-puce:              #1b1530; /* Texte et icône sur une puce de couleur */
+  --cc-puce-perte:              #ff8a7a; /* Puce des fenêtres de perte : péage, vente, refus */
+  /* Couleurs du jeu identiques dans les deux thèmes */
+  --cc-joueur-bleu:             #4a9eff;
+  --cc-joueur-rouge:            #ff6b6b;
+  --cc-joueur-vert:             #50e890;
+  --cc-type-attaque:            #f0524f;
+  --cc-type-magie:              #a46cf0;
+  --cc-type-divers:             #5cc8e0;
+  --cc-type-joker:              #ffd84d;
+  --cc-zone-a:                  #c8a4ff; /* bandeau de zone, texte en --cc-encre-puce */
+  --cc-zone-b:                  #8fd0ff; /* bandeau de zone, texte en --cc-encre-puce */
+  --cc-zone-c:                  #ffa45c; /* bandeau de zone, texte en --cc-encre-puce */
+  --cc-zone-d:                  #f48fb1; /* bandeau de zone, texte en --cc-encre-puce */
+  --cc-zone-e:                  #9be36f; /* bandeau de zone, texte en --cc-encre-puce */
+  --cc-zone-f:                  #ffe08a; /* bandeau de zone, texte en --cc-encre-puce */
+  --cc-icone-main:              var(--cc-effet-confusion); /* icône « Jouer une main » */
+
+  /* Typographie */
+  --cc-police-pixel:            'Pixelify Sans', ui-monospace, monospace; /* titres, nombres, étiquettes */
+  --cc-police-texte:            'Rubik', system-ui, sans-serif; /* phrases, boutons, noms */
+  /* À utiliser avec font: var(--cc-texte-…) */
+  --cc-texte-titre-ecran:       700 34px/1 var(--cc-police-pixel); /* Titre d'écran, logo */
+  --cc-texte-titre-annonce:     700 28px/1 var(--cc-police-pixel); /* Main annoncée dans un bandeau */
+  --cc-texte-nombre-l:          700 44px/1 var(--cc-police-pixel); /* Code du salon */
+  --cc-texte-nombre-m:          700 26px/1 var(--cc-police-pixel); /* GP sur la fiche joueur */
+  --cc-texte-nombre-s:          700 18px/1 var(--cc-police-pixel); /* Objectif, prix, totaux */
+  --cc-texte-titre-fenetre:     700 22px/1 var(--cc-police-pixel); /* Titre de fenêtre et de barre */
+  --cc-texte-titre-bandeau:     700 20px/1 var(--cc-police-pixel); /* Question du bandeau */
+  --cc-texte-etiquette:         600 11px/1 var(--cc-police-pixel); /* Étiquettes en capitales */
+  --cc-texte-bouton-principal:  700 19px/1 var(--cc-police-texte); /* Bouton principal */
+  --cc-texte-bouton:            700 17px/1 var(--cc-police-texte); /* Bouton secondaire */
+  --cc-texte-courant:           500 14px/19px var(--cc-police-texte); /* Phrases, descriptions */
+  --cc-texte-carte:             600 13px/14px var(--cc-police-texte); /* Nom des cartes, légendes */
+  --cc-texte-petit:             500 12px/15px var(--cc-police-texte); /* Journal, notes */
+  --cc-etiquette-espacement:    0.02em; /* letter-spacing des étiquettes en capitales */
+
+  /* Espacements : multiples du pixel de 2 px */
+  --cc-pixel:                   2px; /* Un pixel de l'art, épaisseur du trait */
+  --cc-espace-1:                4px;
+  --cc-espace-2:                8px; /* Écart entre cartes, puces */
+  --cc-espace-3:                12px; /* Écart entre boutons, marge des plaques */
+  --cc-espace-4:                16px; /* Marge des fenêtres et des écrans */
+  --cc-espace-5:                24px; /* Écart entre sections */
+  --cc-espace-6:                32px;
+  /* Tailles */
+  --cc-cible-min:               44px; /* Plus petite cible tactile */
+  --cc-champ-hauteur:           48px; /* Champ, choix segmenté */
+  --cc-bouton-hauteur:          56px; /* Bouton d'action */
+  /* Icônes : grille de 7 × 7, toujours affichée à un multiple de 7 */
+  --cc-icone-s:                 7px; /* ×1 · Bandeau de type des cartes, pastilles S, chiffres de la fiche joueur */
+  --cc-icone-m:                 14px; /* ×2 · À côté d’un texte, pastilles M, boutons secondaires, champs */
+  --cc-icone-l:                 21px; /* ×3 · Carré de titre des fenêtres et des bandeaux, bouton principal, icône seule */
+  --cc-icone-xl:                28px; /* ×4 · Flèches sur le plateau, annonce d’une main */
+
+  /* Rayons : aucun arrondi. Le coin cranté vient de la bordure en 4 ombres */
+  --cc-rayon:                   0;
+  --cc-trait-epaisseur:         2px; /* bordure pixel */
+  --cc-cadre-selection:         3px; /* cadre jaune d'un objet choisi, posé sur la bordure */
+
+  /* Mouvement */
+  --cc-courbe:                  cubic-bezier(.2, .8, .2, 1); /* entrées de bandeau et de fenêtre */
+  --cc-courbe-pixel:            steps(3, end); /* chargement en 3 carrés, jauge du bandeau */
+  --cc-duree-appui:             90ms; /* Bouton qui s'enfonce */
+  --cc-duree:                   180ms; /* Bandeau, fenêtre, pastille */
+  --cc-duree-lente:             320ms; /* Dé, pions */
+  --cc-annonce-delai:           2400ms; /* Durée d'un bandeau d'annonce */
+  --cc-feuille-entree:          translateY(100%); /* Point de départ de la fenêtre */
+  --cc-bandeau-entree:          translateY(-100%); /* Point de départ du bandeau */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* La fenêtre et le bandeau apparaissent en fondu, sans glisser ;
+     le dé affiche son résultat sans rouler ; confettis et jauges restent fixes. */
+  :root {
+    --cc-duree-appui:             0ms;
+    --cc-duree:                   0ms;
+    --cc-duree-lente:             0ms;
+    --cc-feuille-entree:          none;
+    --cc-bandeau-entree:          none;
+  }
+}
+
+/* ---------- Reliefs (box-shadow) ----------
+   Déclarés là où le thème change, pour reprendre les couleurs du bon thème. */
+:root, [data-theme] {
+  --cc-relief-bordure:          0 -2px 0 var(--cc-trait), 0 2px 0 var(--cc-trait), -2px 0 0 var(--cc-trait), 2px 0 0 var(--cc-trait); /* bordure pixel, coins crantés */
+  --cc-relief-biseau:           var(--cc-relief-bordure), inset 2px 2px 0 var(--cc-lumiere), inset -2px -2px 0 var(--cc-ombre); /* plaque, carte, bouton secondaire */
+  --cc-relief-creux-interieur:  inset 2px 2px 0 var(--cc-ombre), inset -1px -1px 0 var(--cc-lumiere);
+  --cc-relief-creux:            var(--cc-relief-bordure), var(--cc-relief-creux-interieur); /* champ, choix enfoncé, bouton désactivé ou appuyé */
+  --cc-relief-or:               var(--cc-relief-bordure), inset 2px 2px 0 var(--cc-or-clair), inset -3px -4px 0 var(--cc-or-fonce); /* bouton principal */
+  --cc-relief-puce:             var(--cc-relief-bordure), inset 2px 2px 0 rgba(255,255,255,.45), inset -2px -2px 0 rgba(0,0,0,.2); /* puce de couleur (icône de fenêtre, type de carte) */
+  --cc-relief-choisi:           var(--cc-relief-bordure), 0 -5px 0 var(--cc-selection), 0 5px 0 var(--cc-selection), -5px 0 0 var(--cc-selection), 5px 0 0 var(--cc-selection), inset 2px 2px 0 var(--cc-lumiere), inset -2px -2px 0 var(--cc-ombre); /* objet choisi */
+  --cc-relief-erreur:           0 -2px 0 var(--cc-erreur), 0 2px 0 var(--cc-erreur), -2px 0 0 var(--cc-erreur), 2px 0 0 var(--cc-erreur), var(--cc-relief-creux-interieur); /* champ en erreur */
+  --cc-relief-feuille:          0 -2px 0 var(--cc-trait), inset 0 3px 0 var(--cc-lumiere); /* bord haut d'une fenêtre de décision */
+  --cc-relief-repere:           0 -2px 0 var(--cc-encre-puce), 0 2px 0 var(--cc-encre-puce), -2px 0 0 var(--cc-encre-puce), 2px 0 0 var(--cc-encre-puce), inset 2px 2px 0 var(--cc-or-clair), inset -2px -2px 0 var(--cc-or-fonce); /* repère jaune sur le plateau */
+  /* Focus clavier : outline: var(--cc-focus-contour); outline-offset: var(--cc-focus-ecart) */
+  --cc-focus-contour:           2px dashed var(--cc-encre); /* tirets : distinct du cadre jaune de sélection */
+  --cc-focus-ecart:             6px;
+}

@@ -4,10 +4,10 @@
 import { Game } from './engine/game.js';
 import { randomSeed } from './engine/rng.js';
 import { RULES } from './engine/config.js';
-import { TILE_TYPE_NAMES, countOwnedInZone, countTilesInZone } from './engine/board.js';
-import { CardType, CARD_TYPE_LABELS, getHandDef, selectCardsForHand } from './engine/cards.js';
+import { TILE_TYPE_NAMES, countOwnedInZone, countTilesInZone, intrinsicValue } from './engine/board.js';
+import { CardType, CARD_TYPE_LABELS, HAND_DEFINITIONS, getHandDef, selectCardsForHand } from './engine/cards.js';
 import { PLAYER_COLORS, AI_NAMES } from './engine/player.js';
-import { GameController, hasSavedGame, loadSavedGame, clearSavedGame, onlineGame } from './controller.js';
+import { GameController, hasSavedGame, loadSavedGame, clearSavedGame, onlineGame, savedGameSummary } from './controller.js';
 import { createOnlineSession } from './online/session.js';
 import { broadcastHost, broadcastClient } from './online/broadcast.js';
 import { openRoom, joinRoom, inviteLink, codeFromHash, normalizeCode, failureMessage } from './online/peer.js';
@@ -20,16 +20,90 @@ import { MapBuilder } from './mapBuilder.js';
 import { escapeHtml, tileTooltipHTML, showTooltip, hideTooltip } from './tooltip.js';
 import { SessionLog, hasStoredJournal, downloadStoredJournal } from './sessionLog.js';
 import { coveredInsets } from './viewInsets.js';
+import { icon, iconForEmoji } from './icons.js';
+import { ZONE_IDS, ZONE_COLORS } from './zones.js';
 
 const $ = id => document.getElementById(id);
-const gp = n => n.toLocaleString('fr-FR');
+// Milliers séparés par une espace insécable ordinaire : la police pixel n'a pas l'espace fine
+const gp = n => n.toLocaleString('fr-FR').replace(/ /g, ' ');
 
-const CARD_TYPE_IMAGES = {
-  [CardType.ATTACK]: 'images/attackCard.png',
-  [CardType.MAGIC]: 'images/magicCard.png',
-  [CardType.MISC]: 'images/miscCard.png',
-  [CardType.JOKER]: 'images/jokerCard.png',
+// Icône pixel de chaque type de carte (js/icons.js)
+const CARD_TYPE_ICONS = {
+  [CardType.ATTACK]: 'sword',
+  [CardType.MAGIC]: 'magic',
+  [CardType.MISC]: 'star',
+  [CardType.JOKER]: 'crown',
 };
+
+// Couleurs du jeu propres à chaque thème : jauge et courbe de chaque joueur
+const PLAYER_SHADES = { '#4a9eff': 'bleu', '#ff6b6b': 'rouge', '#50e890': 'vert' };
+const gaugeColor = color => (PLAYER_SHADES[color] ? `var(--cc-joueur-${PLAYER_SHADES[color]}-jauge)` : color);
+const curveColor = color => (PLAYER_SHADES[color] ? `var(--cc-courbe-${PLAYER_SHADES[color]})` : color);
+
+// Icônes pixel des éléments marqués data-icon (taille : data-size, 14 px par défaut)
+function hydrateIcons(root = document) {
+  root.querySelectorAll('[data-icon]').forEach((el) => {
+    if (el.firstElementChild) return;
+    el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 14);
+  });
+}
+hydrateIcons();
+
+// Choix segmenté : des boutons à la place d'une liste déroulante, qui reste la référence
+// (le code lit et écoute toujours la liste ; data-short donne un libellé court)
+function refreshSegmented(select) {
+  const group = document.querySelector(`.segmented[data-select="${select.id}"]`);
+  if (!group) return;
+  const options = [...select.options];
+  if (group.children.length !== options.length || options.some((o, i) => group.children[i].dataset.value !== o.value)) {
+    group.innerHTML = '';
+    group.setAttribute('role', 'radiogroup');
+    for (const option of options) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('role', 'radio');
+      btn.dataset.value = option.value;
+      btn.textContent = option.dataset.short || option.textContent;
+      if (group.dataset.unit) btn.insertAdjacentHTML('beforeend', ` <small>${group.dataset.unit}</small>`);
+      btn.addEventListener('click', () => {
+        if (select.value === option.value) return;
+        select.value = option.value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        refreshSegmented(select);
+      });
+      group.appendChild(btn);
+    }
+  }
+  [...group.children].forEach((btn, i) => {
+    const checked = options[i].value === select.value;
+    btn.setAttribute('aria-checked', String(checked));
+    btn.tabIndex = checked ? 0 : -1;
+    btn.disabled = options[i].disabled;
+  });
+}
+document.querySelectorAll('.segmented[data-select]').forEach((group) => {
+  const select = $(group.dataset.select);
+  select.addEventListener('change', () => refreshSegmented(select));
+  // Flèches du clavier : d'une option à l'autre, comme des boutons radio
+  group.addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const buttons = [...group.children].filter(b => !b.disabled);
+    const index = buttons.indexOf(document.activeElement);
+    const next = buttons[(index + step + buttons.length) % buttons.length];
+    next?.click();
+    next?.focus();
+  });
+  refreshSegmented(select);
+});
+
+// Curseurs : la piste se remplit jusqu'au pouce
+function paintRange(input) {
+  const min = Number(input.min) || 0;
+  const max = Number(input.max) || 100;
+  input.style.setProperty('--fill', `${((Number(input.value) - min) / (max - min)) * 100}%`);
+}
 
 const SPEEDS = [1, 2, 4];
 const SETTINGS_KEY = 'chasseCommandes.reglages';
@@ -74,10 +148,22 @@ function showScreen(screenId) {
 }
 
 function showMenu() {
+  const saved = hasSavedGame() ? savedGameSummary() : null;
   $('btn-resume').hidden = !hasSavedGame();
+  $('resume-sub').textContent = saved
+    ? [saved.boardName, `tour ${saved.turn}`, saved.names.join(', ')].filter(Boolean).join(' · ')
+    : '';
   $('btn-last-journal').hidden = !hasStoredJournal();
   showScreen('main-menu');
 }
+
+// Nom du joueur : compteur de caractères
+function refreshNameCount() {
+  const input = $('player-name');
+  $('player-name-count').textContent = `${input.value.length}/${input.maxLength}`;
+}
+$('player-name').addEventListener('input', refreshNameCount);
+refreshNameCount();
 
 function populateBoardSelect(select = $('board-select')) {
   const previous = select.value;
@@ -122,13 +208,16 @@ $('btn-rules').addEventListener('click', () => showScreen('rules-screen'));
 $('btn-builder').addEventListener('click', () => {
   if (!builderInitialized) {
     builder.init($('builder-screen'), boardsData);
+    initBuilderControls();
     builderInitialized = true;
   }
   builder.activate();
   showScreen('builder-screen');
 });
 $('btn-back-menu').addEventListener('click', showMenu);
+$('btn-setup-head-back').addEventListener('click', showMenu);
 $('btn-back-rules').addEventListener('click', showMenu);
+$('btn-rules-head-back').addEventListener('click', showMenu);
 $('btn-back-builder').addEventListener('click', () => {
   builder.deactivate();
   showMenu();
@@ -217,6 +306,8 @@ function launch(game, { online = null } = {}) {
   $('debug-tilt-val').textContent = renderer3d.cameraTilt;
   $('debug-pan').value = 0;
   $('debug-pan-val').textContent = 0;
+  paintRange($('debug-tilt'));
+  paintRange($('debug-pan'));
 
   // En ligne, la vitesse est celle de l'hôte : tout le monde voit la même chose au même moment
   const controller = new GameController(game, ui, { speed: online ? online.speed : settings.speed, online });
@@ -295,12 +386,20 @@ function endSession() {
 
 // === Barre du haut : menu, pause, vitesse, caméra ===
 
+// Bouton de la barre du haut : icône et libellé (le libellé peut porter une puce, ex. « ×2 »)
+function setHudButton(id, iconName, labelHTML) {
+  const btn = $(id);
+  const html = `${icon(iconName)}<span class="hud-label">${labelHTML}</span>`;
+  if (btn.innerHTML !== html) btn.innerHTML = html;
+}
+
 function refreshControlButtons() {
-  $('btn-speed').textContent = `Vitesse ×${settings.speed}`;
+  setHudButton('btn-speed', 'speed', `Vitesse<span class="wide-only"> ×${settings.speed}</span></span><span class="hud-chip compact-only">×${settings.speed}`);
   $('btn-follow').classList.toggle('active', settings.follow);
+  $('btn-follow').setAttribute('aria-pressed', String(settings.follow));
   $('btn-recenter').classList.toggle('hidden', settings.follow);
   const paused = !!session?.controller.paused;
-  $('btn-pause').textContent = paused ? 'Reprendre' : 'Pause';
+  setHudButton('btn-pause', paused ? 'play' : 'pause', paused ? 'Reprendre' : 'Pause');
   $('btn-pause').classList.toggle('active', paused);
   // En ligne : ni pause ni vitesse (les autres n'attendraient pas, et c'est l'hôte qui règle
   // la vitesse) ; à la place, laisser l'IA jouer le temps de s'absenter
@@ -309,11 +408,11 @@ function refreshControlButtons() {
   $('btn-speed').hidden = online;
   const seat = online ? localSeat() : null;
   $('btn-autopilot').hidden = !seat;
-  $('btn-autopilot').textContent = seat?.ai ? 'Reprendre la main' : 'Laisser jouer l\'IA';
+  setHudButton('btn-autopilot', seat?.ai ? 'play' : 'robot', seat?.ai ? 'Reprendre la main' : 'Laisser jouer l\'IA');
   $('btn-autopilot').classList.toggle('active', !!seat?.ai);
   const fullscreen = !!document.fullscreenElement;
   $('btn-fullscreen').hidden = !document.fullscreenEnabled;
-  $('btn-fullscreen').textContent = fullscreen ? 'Quitter le plein écran' : 'Plein écran';
+  setHudButton('btn-fullscreen', 'full', fullscreen ? 'Quitter le plein écran' : 'Plein écran');
   $('btn-fullscreen').classList.toggle('active', fullscreen);
 }
 
@@ -323,6 +422,12 @@ function setHudMenu(open) {
   $('btn-hud-menu').setAttribute('aria-expanded', String(open));
 }
 $('btn-hud-menu').addEventListener('click', () => setHudMenu(!$('hud-top').classList.contains('menu-open')));
+$('btn-controls-close').addEventListener('click', () => setHudMenu(false));
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if ($('hud-top').classList.contains('menu-open')) setHudMenu(false);
+  else $('debug-panel').classList.add('hidden');
+});
 
 const QUIT_NOTES = {
   solo: 'La partie est sauvegardée au début de chaque tour : vous pourrez la reprendre depuis le menu.',
@@ -479,9 +584,12 @@ const ANNOUNCE_ROOM = 36;
 // de la zone libre, et les bandeaux s'y centrent (variables CSS --inset-*).
 function updateViewInsets(immediate = false) {
   const container = $('board-container');
-  const covers = compactLayout.matches
-    ? BOARD_COVERS.map(([id, side]) => ({ rect: $(id).getBoundingClientRect(), side }))
-    : [];
+  // Sur ordinateur, la colonne des joueurs occupe la droite du plateau ; la fenêtre de décision
+  // monte du bas, au centre de ce qui reste
+  const covers = BOARD_COVERS.map(([id, side]) => ({
+    rect: $(id).getBoundingClientRect(),
+    side: !compactLayout.matches && id === 'modal-content' ? 'bottom' : side,
+  }));
   const insets = coveredInsets(container.getBoundingClientRect(), covers, MIN_FREE_SHARE);
 
   for (const side of Object.keys(insets)) container.style.setProperty(`--inset-${side}`, `${Math.round(insets[side])}px`);
@@ -522,7 +630,7 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('#hand-cards .card[title], .player-info-card [title]');
   if (!el) return;
   const rect = el.getBoundingClientRect();
-  showTooltip($('tile-tooltip'), escapeHtml(el.title), rect.left + rect.width / 2, rect.top + 14, true);
+  showTooltip($('tile-tooltip'), `<div class="tt-text">${escapeHtml(el.title)}</div>`, rect.left + rect.width / 2, rect.top + 14, true);
 });
 
 // Fiches des joueurs réduites (téléphone) : un appui hors des éléments expliqués les déplie
@@ -543,65 +651,77 @@ $('opt-scenery').addEventListener('change', (e) => {
 $('debug-tilt').addEventListener('input', (e) => {
   const val = Number(e.target.value);
   $('debug-tilt-val').textContent = val;
+  paintRange(e.target);
   if (session) session.renderer3d.setCameraTilt(val);
 });
 $('debug-pan').addEventListener('input', (e) => {
   const val = Number(e.target.value);
   $('debug-pan-val').textContent = val;
+  paintRange(e.target);
   if (session) session.renderer3d.setCameraPan(val);
 });
 
 // === Cartes ===
 
 // Carte : bandeau du type (ce qui compte pour former une main), nom, puis valeur (ce qui compte
-// pour acheter une case). `footer` remplace la valeur par un prix dans les fenêtres d'achat.
-function cardElement(card, { small = false, footer = '' } = {}) {
+// pour acheter une case). `price` remplace la valeur par un prix dans les fenêtres d'achat.
+function cardElement(card, { price = '', isNew = false } = {}) {
   const placeable = card.type !== CardType.JOKER;
   const tileGP = RULES.baseTileCost + card.value * RULES.cardValueGP;
   const el = document.createElement('div');
-  el.className = `card type-${card.type}${small ? ' small' : ''}`;
+  el.className = `card type-${card.type}`;
   el.dataset.instanceId = card.instanceId;
   el.title = placeable
     ? `${card.description} Valeur ${card.value} : posée sur une case, elle la fait valoir ${gp(tileGP)} GP.`
     : card.description;
 
   let foot;
-  if (footer) foot = `<span class="card-foot-label">Prix</span><span class="card-value">${footer}</span>`;
+  if (price) foot = `<span class="card-foot-label">Prix</span><span class="card-value price">${price}</span>`;
   else if (placeable) foot = `<span class="card-foot-label">Valeur</span><span class="card-value">${card.value}</span>`;
-  else foot = '<span class="card-foot-label">Non posable</span>';
+  else foot = '<span class="card-foot-label">Sans valeur</span><span class="card-value none">—</span>';
 
   el.innerHTML = `
-    <div class="card-head">
-      <img class="card-icon" src="${CARD_TYPE_IMAGES[card.type]}" alt="">
-      <span class="card-type">${CARD_TYPE_LABELS[card.type] || card.type}</span>
-    </div>
+    <div class="card-head">${icon(CARD_TYPE_ICONS[card.type])}<span class="card-type">${CARD_TYPE_LABELS[card.type] || card.type}</span></div>
     <div class="card-name">${escapeHtml(card.name)}</div>
     <div class="card-foot">${foot}</div>
+    <span class="card-check">${icon('check')}</span>
+    ${isNew ? '<span class="card-new">Nouvelle</span>' : ''}
   `;
   return el;
 }
 
+// Puce du type de carte (icône de 7 px sur la couleur du type)
+function typeChip(type) {
+  return `<span class="type-chip ${type}" title="${CARD_TYPE_LABELS[type] || type}">${icon(CARD_TYPE_ICONS[type], 7)}</span>`;
+}
+
 function requirementIcons(handDef) {
-  return handDef.requiredCards
-    .map(req => `<img src="${CARD_TYPE_IMAGES[req.type]}" alt="${CARD_TYPE_LABELS[req.type]}" title="${CARD_TYPE_LABELS[req.type]}">`.repeat(req.count))
-    .join('');
+  return handDef.requiredCards.map(req => typeChip(req.type).repeat(req.count)).join('');
+}
+
+// « 1 Attaque », « 2 Magie + 1 Joker »…
+function requirementText(handDef) {
+  return handDef.requiredCards.map(req => `${req.count} ${CARD_TYPE_LABELS[req.type] || req.type}`).join(' + ');
 }
 
 // === Affichage de l'état ===
 
+// États en cours : icône (et son nombre) partout, libellé sur grand écran ou fiches dépliées
 function statusChips(game, player) {
   const chips = [];
-  const chip = (text, title) => chips.push(`<span class="p-chip" title="${title}">${text}</span>`);
-  if (player.stunned) chip('⚡', 'Étourdi : passera son prochain tour');
-  if (player.confusedTurns > 0) chip(`❓${player.confusedTurns}`, 'Confus : part au hasard aux intersections');
-  if (player.gpProtector > 0) chip(`🛡️${player.gpProtector}`, 'Protecteur GP : prochaine perte bloquée');
-  if (player.doubleTollTurns > 0) chip(`×2 (${player.doubleTollTurns})`, 'Péages doublés');
-  if (player.justiceTurns > 0) chip(`🦸${player.justiceTurns}`, 'Captain Justice : +GP à chaque tour');
-  if (player.darkTurns > 0) chip(`🦹${player.darkTurns}`, 'Captain Dark : −GP à chaque tour');
+  const chip = (kind, iconName, text, title, num = '') => chips.push(
+    `<span class="p-chip ${kind}" title="${escapeHtml(title)}">${icon(iconName)}<span class="chip-text">${text}</span>${num !== '' ? `<span class="num">${num}</span>` : ''}</span>`,
+  );
+  if (player.stunned) chip('stun', 'bolt', 'Étourdi', 'Étourdi : passera son prochain tour');
+  if (player.confusedTurns > 0) chip('confuse', 'spiral', 'Confus', 'Confus : part au hasard aux intersections', player.confusedTurns);
+  if (player.gpProtector > 0) chip('shield', 'shield', 'Protégé', 'Protecteur GP : prochaine perte bloquée', player.gpProtector > 1 ? player.gpProtector : '');
+  if (player.doubleTollTurns > 0) chip('toll', 'coin', 'Péage ×2', 'Péages doublés', player.doubleTollTurns);
+  if (player.justiceTurns > 0) chip('good', 'star', 'Justice', 'Captain Justice : +GP à chaque tour', player.justiceTurns);
+  if (player.darkTurns > 0) chip('bad', 'warn', 'Dark', 'Captain Dark : −GP à chaque tour', player.darkTurns);
   const cube = game.cubeOf(player.id);
-  if (cube) chip(`🎲 ${cube.counter} pas`, `Sur un Prize Cube : il se brise et paie ${cube.accumulatedGP} GP ou plus dans ${cube.counter} pas`);
-  if (game.sparkyEffect && game.sparkyEffect.playerId === player.id) chip(`⚡🐾${game.sparkyEffect.turnsLeft}`, 'Sparky vole des GP aux adversaires');
-  if (player.boosterPercent > RULES.boosterStart) chip(`🚀${player.boosterPercent} %`, 'Multiplicateur du Booster');
+  if (cube) chip('cube', 'die', 'Prize Cube', `Sur un Prize Cube : il se brise et paie ${cube.accumulatedGP} GP ou plus dans ${cube.counter} pas`, `${cube.counter} pas`);
+  if (game.sparkyEffect && game.sparkyEffect.playerId === player.id) chip('stun', 'bolt', 'Sparky', 'Sparky vole des GP aux adversaires', game.sparkyEffect.turnsLeft);
+  if (player.boosterPercent > RULES.boosterStart) chip('boost', 'boost', 'Booster', 'Multiplicateur du Booster', `${player.boosterPercent} %`);
   return chips.join('');
 }
 
@@ -652,10 +772,10 @@ function hostActions(p) {
   const seat = seatOf(p.id);
   if (!seat || onlinePlay?.role !== 'host' || p.eliminated) return '';
   if (seat.ai === null && (!seat.connected || seat.silent)) {
-    return `<div class="p-actions"><button data-act="take-over" data-player="${p.id}" title="L'IA joue à sa place jusqu'à son retour">Faire jouer l'IA</button></div>`;
+    return `<div class="p-actions"><button class="btn small" data-act="take-over" data-player="${p.id}" title="L'IA joue à sa place jusqu'à son retour">${icon('robot')}Faire jouer l'IA</button></div>`;
   }
   if (seat.ai === 'host' && seat.connected && !seat.silent) {
-    return `<div class="p-actions"><button data-act="hand-back" data-player="${p.id}" title="Lui rendre sa place">Rendre sa place</button></div>`;
+    return `<div class="p-actions"><button class="btn small" data-act="hand-back" data-player="${p.id}" title="Lui rendre sa place">${icon('again')}Rendre sa place</button></div>`;
   }
   return '';
 }
@@ -670,6 +790,28 @@ $('players-list').addEventListener('click', (e) => {
   session?.log.ui(button.dataset.act, { playerId });
 });
 
+// Gain ou perte de GP : la fiche le montre un moment à la place de la fortune
+const GAIN_MS = 1500;
+let gainTimer = null;
+function noteGains(game) {
+  if (!session) return {};
+  const gains = session.gains || (session.gains = {});
+  const now = performance.now();
+  for (const p of game.players) {
+    const last = gains[p.id];
+    if (!last) gains[p.id] = { gp: p.gp, delta: 0, until: 0 };
+    else if (last.gp !== p.gp) {
+      gains[p.id] = { gp: p.gp, delta: p.gp - last.gp, until: now + GAIN_MS };
+      clearTimeout(gainTimer);
+      const mine = session;
+      gainTimer = setTimeout(() => { if (session === mine) updateHUD(mine.game); }, GAIN_MS + 50);
+    }
+  }
+  return gains;
+}
+
+const CHECKPOINT_NAMES = { red: 'rouge', blue: 'bleu', yellow: 'jaune', green: 'vert' };
+
 function updateHUD(game) {
   const current = game.currentPlayer;
   const myTurn = !game.over && decidesHere(game, current.id);
@@ -677,9 +819,7 @@ function updateHUD(game) {
   // Barre du haut : numéro du tour et à qui c'est de jouer
   $('turn-number').textContent = game.turnNumber;
   $('turn-dot').style.background = current.color;
-  const who = $('turn-who');
-  who.textContent = myTurn ? 'À vous de jouer' : `${current.name} joue…`;
-  who.style.color = myTurn ? '' : current.color;
+  $('turn-who').textContent = myTurn ? 'À vous de jouer' : `${current.name} joue…`;
   $('turn-status').classList.toggle('my-turn', myTurn);
 
   // Barre du bas : rappel au-dessus des boutons d'action
@@ -701,36 +841,47 @@ function updateHUD(game) {
   }
   $('hand-count').textContent = viewer && !viewer.eliminated ? `${viewer.hand.length} / ${RULES.maxHandSize}` : '';
 
+  const gains = noteGains(game);
+  const now = performance.now();
   const listEl = $('players-list');
   listEl.innerHTML = '';
   for (const p of game.players) {
     const net = game.netWorth(p);
     const ownedTiles = game.tiles.filter(t => t.owner === p.id).length;
     const isCurrent = p.id === current.id && !game.over;
+    const seat = seatOf(p.id);
+    const away = !!seat && (!seat.connected || seat.silent);
     const div = document.createElement('div');
-    div.className = `player-info-card${isCurrent ? ' active' : ''}${p.eliminated ? ' eliminated' : ''}`;
+    div.className = `player-info-card${isCurrent ? ' active' : ''}${p.eliminated ? ' eliminated' : ''}${away ? ' away' : ''}`;
     div.style.setProperty('--pc', p.color);
+    div.style.setProperty('--pc-bar', gaugeColor(p.color));
 
-    const checkpointNames = { red: 'rouge', blue: 'bleu', yellow: 'jaune', green: 'vert' };
-    const checkpoints = Object.keys(checkpointNames)
-      .map(c => `<span class="p-cp ${c}${p.checkpoints[c] ? ' active' : ''}" title="Checkpoint ${checkpointNames[c]} : ${p.checkpoints[c] ? 'activé' : 'à activer'}"></span>`)
+    const checkpoints = Object.keys(CHECKPOINT_NAMES)
+      .map(c => `<span class="p-cp ${c}${p.checkpoints[c] ? ' active' : ''}"></span>`)
       .join('');
+    const cpDone = Object.keys(CHECKPOINT_NAMES).filter(c => p.checkpoints[c]).map(c => CHECKPOINT_NAMES[c]);
     const progress = Math.max(0, Math.min(100, Math.round(net / game.gpGoal * 100)));
+    const gain = gains[p.id];
+    const fortune = gain && gain.until > now && gain.delta !== 0
+      ? `<span class="p-gain ${gain.delta > 0 ? 'up' : 'down'}">${gain.delta > 0 ? '+' : '−'}${gp(Math.abs(gain.delta))} GP</span>`
+      : `<span class="label wide-only">Fortune</span><span class="p-fortune-num">${gp(net)} / ${gp(game.gpGoal)}</span>`;
     div.innerHTML = `
-      <div class="p-head"><span class="p-dot"></span><span class="p-name">${escapeHtml(p.name)}</span>${playerTags(game, p, isCurrent)}</div>
-      ${p.eliminated ? '<div class="p-out">En faillite</div>' : `
-        <div class="p-money"><span class="p-gp">${gp(p.gp)}</span><span class="p-unit">GP en poche</span></div>
-        <div class="p-fortune" title="Fortune = GP en poche + valeur des cases. Objectif : ${gp(game.gpGoal)} GP">
-          <div class="p-fortune-line"><span>Fortune</span><span><b>${gp(net)}</b> / ${gp(game.gpGoal)}</span></div>
-          <div class="p-progress"><div style="width:${progress}%"></div></div>
+      <div class="p-head"><span class="p-name">${escapeHtml(p.name)}</span><span class="p-tags">${playerTags(game, p, isCurrent)}</span></div>
+      <div class="p-body">
+      ${p.eliminated ? `<div class="p-out">${icon('warn')}Faillite</div>` : `
+        <div class="p-top">
+          <div class="p-money"><span class="p-gp">${gp(p.gp)}</span><span class="p-unit">GP<span class="wide-only"> en poche</span></span></div>
+          <div class="p-fortune" title="Fortune = GP en poche + valeur des cases : ${gp(net)} GP. Objectif : ${gp(game.gpGoal)} GP">${fortune}</div>
         </div>
+        <div class="p-progress"><div style="width:${progress}%"></div></div>
         <div class="p-stats">
-          <div class="p-stat" title="Cases possédées"><b>${ownedTiles}</b><span>${ownedTiles > 1 ? 'cases' : 'case'}</span></div>
-          <div class="p-stat" title="Cartes en main"><b>${p.hand.length}</b><span>${p.hand.length > 1 ? 'cartes' : 'carte'}</span></div>
-          <div class="p-stat" title="Les 4 checkpoints à activer pour le bonus de tour"><span class="p-checkpoints">${checkpoints}</span><span>checkpoints</span></div>
+          <span class="p-stat" title="Cases possédées : ${ownedTiles}">${icon('tile')}<span>${ownedTiles}<span class="wide-only"> ${ownedTiles > 1 ? 'cases' : 'case'}</span></span></span>
+          <span class="p-stat" title="Cartes en main : ${p.hand.length}">${icon('card')}<span>${p.hand.length}<span class="wide-only"> ${p.hand.length > 1 ? 'cartes' : 'carte'}</span></span></span>
+          <span class="p-cp-wrap" title="Checkpoints activés : ${cpDone.length ? cpDone.join(', ') : 'aucun'}. Les 4 donnent le bonus de tour."><span class="label">Checkpoints</span><span class="p-checkpoints">${checkpoints}</span></span>
         </div>
         <div class="p-status">${statusChips(game, p)}</div>
       `}
+      </div>
       ${hostActions(p)}
     `;
     listEl.appendChild(div);
@@ -740,7 +891,8 @@ function updateHUD(game) {
 function addLogEntry(message, style) {
   const container = $('log-entries');
   const entry = document.createElement('div');
-  entry.className = `log-entry${style ? ` ${style}` : ''}`;
+  const turnLine = !style && message.startsWith('— ');
+  entry.className = `log-entry${style ? ` ${style}` : ''}${turnLine ? ' turn' : ''}`;
   entry.textContent = message;
   container.appendChild(entry);
   while (container.children.length > MAX_LOG_ENTRIES) container.removeChild(container.firstChild);
@@ -748,22 +900,36 @@ function addLogEntry(message, style) {
   log.scrollTop = log.scrollHeight;
 }
 
-function showNotif(icon, text, style = 'info') {
+// Montants en GP mis en avant dans un texte (échappé)
+function highlightGP(text) {
+  return escapeHtml(text).replace(/([+−-]?\d[\d   ]*\s?GP)/g, '<b>$1</b>');
+}
+
+// `emoji` : celui que donne le moteur (ou un nom d'icône) ; l'icône pixel du même sens s'affiche
+function showNotif(emoji, text, style = 'info') {
   const stack = $('notif-stack');
   const toast = document.createElement('div');
-  toast.className = 'notif-toast';
-  toast.innerHTML = `<span class="notif-icon"></span><span class="notif-text ${style}"></span>`;
-  toast.querySelector('.notif-icon').textContent = icon;
-  toast.querySelector('.notif-text').textContent = text;
+  toast.className = `notif-toast ${style}`;
+  toast.innerHTML = `<span class="notif-icon">${icon(iconForEmoji(emoji))}</span><span class="notif-text">${highlightGP(text)}</span>`;
   stack.appendChild(toast);
   while (stack.children.length > 4) stack.removeChild(stack.firstChild);
   setTimeout(() => toast.remove(), 2200);
 }
 
+// Faces de dé : cases allumées d'une grille de 3 × 3
+const DIE_PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+
 let diceTimer = null;
 function showDice(rolls, ms) {
   const display = $('dice-display');
-  display.innerHTML = rolls.map(r => `<div class="dice">${r}</div>`).join('');
+  const faces = rolls.map((r) => {
+    const pips = DIE_PIPS[r];
+    if (!pips) return `<div class="die number">${r}</div>`;
+    return `<div class="die" role="img" aria-label="${r}">${Array.from({ length: 9 }, (_, i) => `<i${pips.includes(i) ? ' class="on"' : ''}></i>`).join('')}</div>`;
+  }).join('');
+  const total = rolls.reduce((a, b) => a + b, 0);
+  const sum = rolls.length > 1 ? `${rolls.join(' + ')} = <b>${total}</b>` : `<b>${total}</b>`;
+  display.innerHTML = `<div class="dice-row">${faces}</div><div class="dice-sum">${sum} pas</div>`;
   display.classList.remove('hidden');
   clearTimeout(diceTimer);
   diceTimer = setTimeout(() => display.classList.add('hidden'), ms);
@@ -792,7 +958,9 @@ function animateMinimap(effect, ms) {
 function openModal(html) {
   const content = $('modal-content');
   content.innerHTML = html;
+  hydrateIcons(content);
   $('modal-overlay').classList.remove('hidden');
+  content.scrollTop = 0;
   return content;
 }
 
@@ -801,16 +969,64 @@ function closeModal() {
   $('modal-content').innerHTML = '';
 }
 
-// `hint` : précision affichée à la suite, sauf sur téléphone où la place manque
-function openBanner(text, hint = '') {
-  const textEl = $('choice-text');
-  textEl.textContent = text;
-  if (hint) {
-    const hintEl = document.createElement('span');
-    hintEl.className = 'choice-hint';
-    hintEl.textContent = ` ${hint}`;
-    textEl.appendChild(hintEl);
+// En-tête d'une fenêtre : carré de couleur avec l'icône, titre (et étiquette au-dessus)
+function sheetHead(iconName, title, { chip = 'var(--cc-or)', kicker = '', loss = false } = {}) {
+  return `<div class="sheet-head${loss ? ' loss' : ''}">
+    <span class="title-chip${loss ? ' loss' : ''}"${loss ? '' : ` style="--chip:${chip}"`}>${icon(iconName, 21)}</span>
+    <div>${kicker ? `<span class="label sheet-kicker">${escapeHtml(kicker)}</span>` : ''}<h3>${escapeHtml(title)}</h3></div>
+  </div>`;
+}
+
+// « En poche 936 GP → 686 GP »
+function moneyLine(before, after, label = 'En poche') {
+  const changes = after !== null && after !== before;
+  return `<div class="money-line">${icon('coin')}<span>${label}</span><span class="amount">${gp(before)}${changes ? '' : ' GP'}</span>`
+    + (changes ? `<span class="arrow-ic">${icon('arrow', 7)}</span><span class="amount ${after < 0 ? 'bad' : 'after'}">${gp(after)} GP</span>` : '')
+    + '</div>';
+}
+
+function zoneOf(game, tile) {
+  if (!tile.zone) return null;
+  const def = game.boardData.zones?.find(z => z.id === tile.zone);
+  return { name: def?.name || tile.zone, color: def?.color || 'var(--cc-zone-b)' };
+}
+
+// Encart d'une case : numéro, type, zone ; et, pour `player`, ses cases dans la zone
+function tilePlate(game, tile, player = null, { strip = '', extra = '' } = {}) {
+  const zone = zoneOf(game, tile);
+  let html = `<div class="info-plate">${strip}
+    <div class="tile-line"><span class="tag">Case ${tile.id}</span><b>${TILE_TYPE_NAMES[tile.type] || tile.type}</b>
+    ${zone ? `<span class="zone-chip" style="--zc:${zone.color}">${escapeHtml(zone.name)}</span>` : ''}</div>`;
+  if (zone && player) {
+    const zoneTiles = game.tiles.filter(t => t.zone === tile.zone);
+    const owned = countOwnedInZone(game.tiles, tile.zone, player.id);
+    const squares = zoneTiles.map((t) => {
+      const cls = t.owner === player.id ? 'mine' : t.owner !== null ? 'other' : '';
+      return `<i class="${cls}"></i>`;
+    }).join('');
+    html += `<div class="zone-own" style="--zc:${zone.color}"><span class="zone-squares">${squares}</span>
+      <span>Vous y possédez ${owned} case${owned > 1 ? 's' : ''} sur ${countTilesInZone(game.tiles, tile.zone)}</span></div>`;
   }
+  return `${html}${extra}</div>`;
+}
+
+function levelPips(level, next = null) {
+  return `<span class="level-pips" aria-label="Niveau ${level} sur ${RULES.maxLevel}">${Array.from({ length: RULES.maxLevel }, (_, i) => {
+    const cls = i < level ? 'on' : (next !== null && i < next ? 'next' : '');
+    return `<i class="${cls}"></i>`;
+  }).join('')}</span>`;
+}
+
+// `hint` : précision affichée sous la question (sauf sur téléphone en paysage, où la place manque)
+// `steps` : pas restants (choix de direction) ; `iconName` : carré d'icône à gauche
+function openBanner(text, hint = '', { steps = null, iconName = null } = {}) {
+  $('choice-text').textContent = text;
+  $('choice-hint').textContent = hint;
+  $('choice-steps').hidden = steps === null;
+  $('choice-steps-n').textContent = steps ?? '';
+  const chip = $('choice-icon');
+  chip.hidden = !iconName;
+  chip.innerHTML = iconName ? icon(iconName, 21) : '';
   $('choice-buttons').innerHTML = '';
   $('choice-banner').classList.remove('hidden');
   return $('choice-buttons');
@@ -855,11 +1071,23 @@ function pickTile(tileIds, arrowsFrom = null) {
   });
 }
 
-function tileLabel(game, tileId) {
-  const tile = game.tiles[tileId];
-  let label = TILE_TYPE_NAMES[tile.type] || tile.type;
-  if (tile.owner !== null) label += ` (${game.players[tile.owner].name})`;
-  return label;
+// Flèche à l'écran -> rotation de l'icône « flèche vers la droite »
+const ARROW_ROTATION = { '→': '0deg', '↗': '-45deg', '↑': '-90deg', '↖': '-135deg', '←': '180deg', '↙': '135deg', '↓': '90deg', '↘': '45deg' };
+
+// Ligne secondaire d'une case : zone et propriétaire
+function tileSub(game, tile) {
+  const parts = [];
+  const zone = zoneOf(game, tile);
+  if (zone) parts.push(zone.name);
+  if (tile.owner !== null) parts.push(game.players[tile.owner].name);
+  return parts.join(' • ');
+}
+
+// Avant et après une amélioration : valeur et péage (bonus de zone compris)
+function upgradePreview(tile) {
+  const mult = intrinsicValue(tile) > 0 ? tile.currentValue / intrinsicValue(tile) : 1;
+  const value = Math.floor(intrinsicValue(tile, tile.level + 1) * mult);
+  return { value, toll: Math.floor(value * (RULES.tollRates[tile.level + 1] || 0)) };
 }
 
 // Chaque fonction met en place l'interface d'une décision, appelle `finish(choix)` quand le
@@ -881,21 +1109,23 @@ const ASKERS = {
   direction(request, game, finish) {
     const player = game.players[request.playerId];
     const steps = request.stepsRemaining;
-    const buttons = openBanner(`Encore ${steps} pas — choisissez une direction`, '(flèche sur le plateau ou bouton)');
+    const buttons = openBanner('Choisissez une direction', 'Touchez une flèche sur le plateau ou ici.', { steps });
 
     const relabel = () => {
       buttons.querySelectorAll('button').forEach((btn) => {
         const tileId = Number(btn.dataset.tileId);
         const arrow = session ? session.renderer3d.screenArrow(player.position, tileId) : '';
-        btn.querySelector('.dir-arrow').textContent = arrow;
+        btn.querySelector('.dir-arrow').style.setProperty('--rot', ARROW_ROTATION[arrow] || '0deg');
       });
     };
     for (const move of request.moves) {
+      const tile = game.tiles[move.tileId];
       const btn = document.createElement('button');
-      btn.className = 'overlay-btn';
+      btn.className = 'dir-btn';
       btn.dataset.tileId = move.tileId;
-      btn.innerHTML = '<span class="dir-arrow"></span> <span class="dir-label"></span>';
-      btn.querySelector('.dir-label').textContent = tileLabel(game, move.tileId) + (move.isLink ? ' (téléporteur)' : '');
+      btn.innerHTML = `<span class="dir-arrow">${icon('arrow', 21)}</span><span class="dir-text"><span class="dir-label"></span><span class="dir-sub"></span></span>`;
+      btn.querySelector('.dir-label').textContent = (TILE_TYPE_NAMES[tile.type] || tile.type) + (move.isLink ? ' · téléporteur' : '');
+      btn.querySelector('.dir-sub').textContent = tileSub(game, tile);
       btn.addEventListener('click', () => finish({ tileId: move.tileId }));
       buttons.appendChild(btn);
     }
@@ -916,37 +1146,48 @@ const ASKERS = {
   buy(request, game, finish) {
     const player = game.players[request.playerId];
     const tile = game.tiles[request.tileId];
-    const zoneDef = game.boardData.zones?.find(z => z.id === tile.zone);
-    const zoneLine = tile.zone
-      ? `<p>Zone : ${escapeHtml(zoneDef?.name || tile.zone)} — vous y possédez ${countOwnedInZone(game.tiles, tile.zone, player.id)} case(s) sur ${countTilesInZone(game.tiles, tile.zone)}</p>`
-      : '';
     const content = openModal(`
-      <h3>Acheter cette case ?</h3>
-      ${zoneLine}
-      <p>Choisissez la carte à poser : elle fixe le prix et la valeur de la case.</p>
-      <div class="card-row" id="buy-cards"></div>
-      <div>
-        <button class="overlay-btn confirm" data-act="ok" disabled>Acheter</button>
-        <button class="overlay-btn" data-act="skip">Passer</button>
+      ${sheetHead('tile', 'Acheter cette case ?', { chip: 'var(--cc-zone-e)' })}
+      ${tilePlate(game, tile, player)}
+      <div class="sheet-section">
+        <div class="sheet-label"><span class="label">Carte à poser</span><span class="hint">Elle fixe le prix et la valeur de la case.</span></div>
+        <div class="card-row" id="buy-cards"></div>
+      </div>
+      <div id="buy-money">${moneyLine(player.gp, null)}</div>
+      <div class="sheet-actions">
+        <button class="btn" data-act="skip">Passer</button>
+        <button class="btn btn-gold" data-act="ok" disabled>Choisissez une carte</button>
       </div>
     `);
 
     let selected = null;
     const okBtn = content.querySelector('[data-act=ok]');
     const row = content.querySelector('#buy-cards');
-    const options = request.options
-      .map(o => ({ ...o, card: player.hand.find(c => c.instanceId === o.cardId) }))
-      .filter(o => o.card)
-      .sort((a, b) => a.cost - b.cost);
-    for (const option of options) {
-      const el = cardElement(option.card, { small: true, footer: `${gp(option.cost)} GP` });
-      el.addEventListener('click', () => {
-        row.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
-        el.classList.add('selected');
-        selected = option;
-        okBtn.disabled = false;
-        okBtn.textContent = `Acheter (${gp(option.cost)} GP)`;
-      });
+    const options = new Map(request.options.map(o => [o.cardId, o]));
+    // Les cartes qui ne peuvent pas être posées restent visibles, grisées, après les autres
+    const cards = [...player.hand].sort((a, b) => {
+      const oa = options.get(a.instanceId);
+      const ob = options.get(b.instanceId);
+      if (!oa || !ob) return oa ? -1 : ob ? 1 : 0;
+      return oa.cost - ob.cost;
+    });
+    for (const card of cards) {
+      const option = options.get(card.instanceId);
+      const el = cardElement(card, option ? { price: gp(option.cost) } : {});
+      if (!option) {
+        el.classList.add('unusable');
+        el.title = card.type === CardType.JOKER ? 'Un Joker ne se pose pas sur une case.' : 'Cette carte ne peut pas être posée ici.';
+      } else {
+        el.addEventListener('click', () => {
+          row.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
+          el.classList.add('selected');
+          selected = option;
+          okBtn.disabled = false;
+          okBtn.textContent = `Acheter · ${gp(option.cost)} GP`;
+          content.querySelector('#buy-money').innerHTML = moneyLine(player.gp, player.gp - option.cost);
+          hydrateIcons(content);
+        });
+      }
       row.appendChild(el);
     }
     okBtn.addEventListener('click', () => selected && finish({ cardId: selected.cardId }));
@@ -954,14 +1195,23 @@ const ASKERS = {
     return closeModal;
   },
 
-  upgrade(request, _game, finish) {
+  upgrade(request, game, finish) {
+    const player = game.players[request.playerId];
+    const tile = game.tiles[request.tileId];
+    const after = upgradePreview(tile);
     const content = openModal(`
-      <h3>Améliorer cette case ?</h3>
-      <p>Niveau ${request.level} → ${request.level + 1}</p>
-      <p>Coût : <span class="gp-amount">${gp(request.cost)} GP</span></p>
-      <div>
-        <button class="overlay-btn confirm" data-act="ok">Améliorer</button>
-        <button class="overlay-btn" data-act="skip">Passer</button>
+      ${sheetHead('up', 'Améliorer cette case ?', { chip: 'var(--cc-succes)' })}
+      ${tilePlate(game, tile, null, {
+        extra: `<div class="tile-line"><span class="label">Niveau</span><b>${request.level} → ${request.level + 1}</b>${levelPips(request.level, request.level + 1)}</div>`,
+      })}
+      <div class="info-plate well compare-rows">
+        <span class="k">Valeur</span><span class="v">${gp(tile.currentValue)}</span><span>${icon('arrow', 7)}</span><span class="v new">${gp(after.value)} GP</span>
+        <span class="k">Péage</span><span class="v">${gp(tile.tollValue)}</span><span>${icon('arrow', 7)}</span><span class="v new">${gp(after.toll)} GP</span>
+      </div>
+      ${moneyLine(player.gp, player.gp - request.cost)}
+      <div class="sheet-actions">
+        <button class="btn" data-act="skip">Passer</button>
+        <button class="btn btn-gold" data-act="ok">Améliorer · ${gp(request.cost)} GP</button>
       </div>
     `);
     content.querySelector('[data-act=ok]').addEventListener('click', () => finish({ upgrade: true }));
@@ -971,16 +1221,21 @@ const ASKERS = {
 
   // N'est demandé que si le joueur a de quoi racheter la case
   toll(request, game, finish) {
+    const player = game.players[request.playerId];
     const owner = game.players[request.ownerId];
     const tile = game.tiles[request.tileId];
+    const strip = `<div class="owner-strip" style="--pc:${owner.color}">Case de ${escapeHtml(owner.name)}<span class="label">Niveau ${tile.level}</span></div>`;
     const content = openModal(`
-      <h3>Péage !</h3>
-      <p>Case de <strong style="color:${owner.color}">${escapeHtml(owner.name)}</strong> (niveau ${tile.level})</p>
-      <p>Péage : <span class="gp-amount">${gp(request.toll)} GP</span></p>
-      <p>Racheter la case la ramène au niveau 1.</p>
-      <div>
-        <button class="overlay-btn danger" data-act="pay">Payer ${gp(request.toll)} GP</button>
-        <button class="overlay-btn confirm" data-act="buyout">Racheter (${gp(request.buyoutCost)} GP)</button>
+      ${sheetHead('coin', 'Péage !', { loss: true })}
+      ${tilePlate(game, tile, null, { strip, extra: `<div class="tile-line">${levelPips(tile.level)}</div>` })}
+      <div class="info-plate well">
+        <div class="big-amount"><span class="label">À payer à ${escapeHtml(owner.name)}</span><span class="num">${gp(request.toll)}<small> GP</small></span></div>
+        ${moneyLine(player.gp, player.gp - request.toll)}
+      </div>
+      <p class="hint">Racheter la case la ramène au niveau 1 et elle devient la vôtre.</p>
+      <div class="sheet-actions">
+        <button class="btn" data-act="buyout">Racheter · ${gp(request.buyoutCost)} GP</button>
+        <button class="btn btn-gold" data-act="pay">Payer ${gp(request.toll)} GP</button>
       </div>
     `);
     content.querySelector('[data-act=pay]').addEventListener('click', () => finish({ action: 'pay' }));
@@ -990,43 +1245,75 @@ const ASKERS = {
 
   // Case Bonus : acheter la case, qui porte déjà une carte
   bonus(request, game, finish) {
+    const player = game.players[request.playerId];
+    const tile = game.tiles[request.tileId];
     const content = openModal(`
-      <h3>Acheter cette case Bonus ?</h3>
+      ${sheetHead('gem', 'Acheter cette case Bonus ?', { chip: 'var(--cc-zone-b)' })}
       <p>Une carte y est déjà posée : vous ne dépensez aucune carte de votre main.</p>
       <div class="card-row static" id="bonus-card"></div>
-      <p>La case devient la vôtre : elle rapporte un péage et peut être améliorée.</p>
-      <div>
-        <button class="overlay-btn confirm" data-act="ok">Acheter (${gp(request.cost)} GP)</button>
-        <button class="overlay-btn" data-act="skip">Passer</button>
+      ${tilePlate(game, tile, player)}
+      <div class="info-plate well">
+        <div class="big-amount"><span class="label">Prix</span><span class="num" style="color:var(--cc-accent)">${gp(request.cost)}<small> GP</small></span></div>
+        ${moneyLine(player.gp, player.gp - request.cost)}
+      </div>
+      <div class="sheet-actions">
+        <button class="btn" data-act="skip">Passer</button>
+        <button class="btn btn-gold" data-act="ok">Acheter · ${gp(request.cost)} GP</button>
       </div>
     `);
-    content.querySelector('#bonus-card').appendChild(cardElement(request.card, { small: true }));
+    content.querySelector('#bonus-card').appendChild(cardElement(request.card));
     content.querySelector('[data-act=ok]').addEventListener('click', () => finish({ buy: true }));
     content.querySelector('[data-act=skip]').addEventListener('click', () => finish({ buy: false }));
     return closeModal;
   },
 
+  // Une case à la fois : le moteur redemande tant que la dette n'est pas couverte
   forcedSale(request, game, finish) {
     const content = openModal(`
-      <h3>Vente forcée</h3>
-      <p>Il vous manque <span class="gp-amount negative">${gp(request.debt)} GP</span>. Choisissez une case à vendre :</p>
-      <div class="choice-list" id="sale-tiles"></div>
+      ${sheetHead('warn', 'Vente forcée', { loss: true })}
+      <p>Il vous manque <b style="color:var(--cc-erreur)">${gp(request.debt)} GP</b> : choisissez une case à vendre. Elle part pour sa valeur.</p>
+      <div class="sheet-section">
+        <div class="sheet-label"><span class="label">Vente choisie</span><span class="label" id="sale-count">0 / ${gp(request.debt)}</span></div>
+        <div class="sale-gauge"><div id="sale-fill" style="width:0%"></div></div>
+      </div>
+      <div class="choice-list column" id="sale-tiles"></div>
+      <div class="sheet-actions"><button class="btn btn-gold" data-act="ok" disabled>Choisissez une case</button></div>
     `);
     const list = content.querySelector('#sale-tiles');
+    const okBtn = content.querySelector('[data-act=ok]');
+    let chosen = null;
     const owned = request.tileIds.map(id => game.tiles[id]).sort((a, b) => a.currentValue - b.currentValue);
     for (const tile of owned) {
+      const zone = zoneOf(game, tile);
       const btn = document.createElement('button');
-      btn.className = 'overlay-btn danger';
-      btn.innerHTML = `Case n° ${tile.id}<br><small>Niveau ${tile.level} — ${gp(tile.currentValue)} GP</small>`;
+      btn.className = 'list-row';
+      btn.setAttribute('aria-pressed', 'false');
+      btn.innerHTML = `
+        <span class="list-main"><strong>Case ${tile.id} · ${TILE_TYPE_NAMES[tile.type] || tile.type}</strong>
+          <small>${zone ? escapeHtml(zone.name) : 'Sans zone'}</small></span>
+        <span class="tag">Nv ${tile.level}</span>
+        <span class="list-side"><span class="num">${gp(tile.currentValue)}</span><span class="label">GP</span></span>`;
       btn.addEventListener('mouseenter', () => session?.renderer3d.focusTile(tile.id));
-      btn.addEventListener('click', () => finish({ tileId: tile.id }));
+      btn.addEventListener('click', () => {
+        chosen = tile;
+        list.querySelectorAll('.list-row').forEach((b) => {
+          b.classList.toggle('chosen', b === btn);
+          b.setAttribute('aria-pressed', String(b === btn));
+        });
+        content.querySelector('#sale-count').textContent = `${gp(tile.currentValue)} / ${gp(request.debt)}`;
+        content.querySelector('#sale-fill').style.width = `${Math.min(100, Math.round(tile.currentValue / request.debt * 100))}%`;
+        okBtn.disabled = false;
+        okBtn.textContent = `Vendre la case · ${gp(tile.currentValue)} GP`;
+        session?.renderer3d.focusTile(tile.id);
+      });
       list.appendChild(btn);
     }
+    okBtn.addEventListener('click', () => chosen && finish({ tileId: chosen.id }));
     return closeModal;
   },
 
-  teleport(request, game, finish) {
-    openBanner('Keyblade Glider : choisissez la case de destination', '(sur le plateau ou la minimap)');
+  teleport(request, _game, finish) {
+    openBanner('Choisissez la case de destination', 'Keyblade Glider : touchez une case sur le plateau ou sur la carte.', { iconName: 'portal' });
     pickTile(request.tileIds).then((tileId) => {
       if (tileId !== null) finish({ tileId });
     });
@@ -1040,7 +1327,7 @@ const ASKERS = {
     const targets = request.targetIds.map(id => game.players[id]);
     const chooseTile = (target) => {
       closeModal();
-      openBanner(`Pixie Dust : choisissez la case où envoyer ${target.name}`);
+      openBanner(`Où envoyer ${target.name} ?`, 'Pixie Dust : touchez une case sur le plateau ou sur la carte.', { iconName: 'target' });
       pickTile(request.tileIds).then((tileId) => {
         if (tileId !== null) finish({ targetId: target.id, tileId });
       });
@@ -1049,15 +1336,12 @@ const ASKERS = {
     if (targets.length === 1) {
       chooseTile(targets[0]);
     } else {
-      const content = openModal('<h3>Pixie Dust</h3><p>Quel adversaire déplacer ?</p><div class="choice-list" id="pixie-targets"></div>');
+      const content = openModal(`
+        ${sheetHead('target', 'Quel adversaire déplacer ?', { chip: 'var(--cc-zone-a)', kicker: 'Pixie Dust' })}
+        <div class="choice-list" id="pixie-targets"></div>
+      `);
       for (const target of targets) {
-        const btn = document.createElement('button');
-        btn.className = 'overlay-btn';
-        btn.style.borderColor = target.color;
-        btn.style.color = target.color;
-        btn.textContent = target.name;
-        btn.addEventListener('click', () => chooseTile(target));
-        content.querySelector('#pixie-targets').appendChild(btn);
+        content.querySelector('#pixie-targets').appendChild(opponentRow(target, () => chooseTile(target)));
       }
     }
     return () => {
@@ -1068,16 +1352,45 @@ const ASKERS = {
   },
 };
 
-// Liste des mains jouables
+// Ligne d'un adversaire à choisir : couleur, nom, GP et position
+function opponentRow(target, onClick) {
+  const btn = document.createElement('button');
+  btn.className = 'list-row';
+  btn.dataset.id = target.id;
+  btn.style.setProperty('--pc', target.color);
+  btn.innerHTML = `<span class="list-swatch"></span>
+    <span class="list-main"><strong></strong><small>Case ${target.position}${target.stunned ? ' · déjà étourdi' : ''}</small></span>
+    <span class="list-side"><span class="num">${gp(target.gp)}</span><span class="label">GP</span></span>`;
+  btn.querySelector('strong').textContent = target.name;
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
+// Liste des mains : celles qu'on peut jouer, puis, repliées, celles qui manquent de cartes
 function openHandList(player, request, game, finish) {
-  const content = openModal('<h3>Jouer une main</h3><div class="choice-list column" id="hand-list"></div><button class="overlay-btn" data-act="cancel">Annuler</button>');
+  const content = openModal(`
+    ${sheetHead('hand', 'Jouer une main', { chip: 'var(--cc-icone-main)' })}
+    <div class="choice-list column" id="hand-list"></div>
+    <div class="sheet-actions"><button class="btn" data-act="cancel">Annuler</button></div>
+  `);
   const list = content.querySelector('#hand-list');
-  for (const handDef of request.hands.map(getHandDef)) {
+  const row = (handDef, enabled) => {
     const btn = document.createElement('button');
-    btn.className = 'overlay-btn hand-option';
-    btn.innerHTML = `<span><strong>${handDef.name}</strong><br><small>${handDef.description}</small></span><span class="hand-req">${requirementIcons(handDef)}</span>`;
-    btn.addEventListener('click', () => openHandDetail(handDef, player, request, game, finish));
-    list.appendChild(btn);
+    btn.className = 'list-row';
+    btn.disabled = !enabled;
+    btn.innerHTML = `<span class="list-main"><strong>${escapeHtml(handDef.name)}</strong><small>${escapeHtml(handDef.description)}</small></span>
+      <span class="hand-req" title="${requirementText(handDef)}">${requirementIcons(handDef)}</span>${enabled ? `<span class="chev">${icon('chev', 7)}</span>` : ''}`;
+    if (enabled) btn.addEventListener('click', () => openHandDetail(handDef, player, request, game, finish));
+    return btn;
+  };
+  for (const handDef of request.hands.map(getHandDef)) list.appendChild(row(handDef, true));
+  const missing = HAND_DEFINITIONS.filter(h => !request.hands.includes(h.type));
+  if (missing.length > 0) {
+    const details = document.createElement('details');
+    details.className = 'unavailable';
+    details.innerHTML = `<summary>${icon('chev')}${missing.length} main${missing.length > 1 ? 's' : ''} indisponible${missing.length > 1 ? 's' : ''} · cartes manquantes</summary>`;
+    for (const handDef of missing) details.appendChild(row(handDef, false));
+    content.querySelector('.sheet-actions').before(details);
   }
   content.querySelector('[data-act=cancel]').addEventListener('click', closeModal);
 }
@@ -1089,20 +1402,24 @@ function openHandDetail(handDef, player, request, game, finish) {
   const required = Object.fromEntries(handDef.requiredCards.map(req => [req.type, req.count]));
   const total = handDef.requiredCards.reduce((n, req) => n + req.count, 0);
   const hasChoice = candidates.length > total;
+  const mainType = handDef.requiredCards[0]?.type;
+  const chipColor = { [CardType.ATTACK]: 'var(--cc-type-attaque)', [CardType.MAGIC]: 'var(--cc-type-magie)', [CardType.MISC]: 'var(--cc-type-divers)', [CardType.JOKER]: 'var(--cc-type-joker)' }[mainType];
 
   // Par défaut : les cartes les plus faibles, dans l'ordre où elles ont été choisies
   let selected = selectCardsForHand(player.hand, handDef).map(c => c.instanceId);
   let targetId = handDef.needsTarget && opponents.length === 1 ? opponents[0].id : null;
 
   const content = openModal(`
-    <h3>${handDef.name}</h3>
-    <p>${handDef.description}</p>
-    <p>${hasChoice ? 'Cartes utilisées (choisissez-en une autre pour en changer) :' : 'Cartes utilisées :'}</p>
-    <div class="card-row" id="hand-pick"></div>
-    ${handDef.needsTarget ? '<p>Cible :</p><div class="choice-list" id="hand-targets"></div>' : ''}
-    <div>
-      <button class="overlay-btn confirm" data-act="ok">Jouer</button>
-      <button class="overlay-btn" data-act="back">Retour</button>
+    ${sheetHead(CARD_TYPE_ICONS[mainType] || 'hand', handDef.name, { chip: chipColor, kicker: 'Main' })}
+    <p>${escapeHtml(handDef.description)}</p>
+    <div class="sheet-section">
+      <div class="sheet-label"><span class="label">Cartes utilisées · ${requirementText(handDef)}</span>${hasChoice ? '<span class="hint">Touchez une carte pour changer.</span>' : ''}</div>
+      <div class="card-row" id="hand-pick"></div>
+    </div>
+    ${handDef.needsTarget ? '<div class="sheet-section"><span class="label">Cible</span><div class="choice-list" id="hand-targets"></div></div>' : ''}
+    <div class="sheet-actions">
+      <button class="btn" data-act="back">${icon('back')}Retour</button>
+      <button class="btn btn-gold" data-act="ok">Jouer</button>
     </div>
   `);
   const okBtn = content.querySelector('[data-act=ok]');
@@ -1117,12 +1434,17 @@ function openHandDetail(handDef, player, request, game, finish) {
     }
     const cardsOk = handDef.requiredCards.every(req => counts[req.type] === req.count) && selected.length === total;
     okBtn.disabled = !cardsOk || (handDef.needsTarget && targetId === null);
-    content.querySelectorAll('#hand-targets button').forEach(btn => btn.classList.toggle('chosen', Number(btn.dataset.id) === targetId));
+    const target = targetId === null ? null : game.players[targetId];
+    okBtn.textContent = target ? `Jouer ${handDef.name} sur ${target.name}` : (handDef.needsTarget ? 'Choisissez une cible' : `Jouer ${handDef.name}`);
+    content.querySelectorAll('#hand-targets .list-row').forEach(btn => btn.classList.toggle('chosen', Number(btn.dataset.id) === targetId));
   };
 
-  for (const card of (hasChoice ? candidates : candidates.filter(c => selected.includes(c.instanceId)))) {
-    const el = cardElement(card, { small: true });
-    if (hasChoice) {
+  // Toute la main est montrée : les cartes qui ne servent pas à cette main sont grisées
+  for (const card of player.hand) {
+    const el = cardElement(card);
+    const usable = candidates.includes(card);
+    if (!usable) el.classList.add('unusable');
+    else if (hasChoice) {
       el.addEventListener('click', () => {
         if (selected.includes(card.instanceId)) return;
         // Remplace la plus ancienne carte choisie du même type
@@ -1132,23 +1454,17 @@ function openHandDetail(handDef, player, request, game, finish) {
         refresh();
       });
     }
+    if (!usable || !hasChoice) el.style.cursor = 'default';
     row.appendChild(el);
   }
 
   if (handDef.needsTarget) {
     const targetsEl = content.querySelector('#hand-targets');
     for (const target of opponents) {
-      const btn = document.createElement('button');
-      btn.className = 'overlay-btn';
-      btn.dataset.id = target.id;
-      btn.style.borderColor = target.color;
-      btn.style.color = target.color;
-      btn.textContent = target.name;
-      btn.addEventListener('click', () => {
+      targetsEl.appendChild(opponentRow(target, () => {
         targetId = target.id;
         refresh();
-      });
-      targetsEl.appendChild(btn);
+      }));
     }
   }
 
@@ -1179,6 +1495,17 @@ function askDecision(request, game) {
   });
 }
 
+// Icône d'un message du moteur, d'après son contenu
+const MESSAGE_ICONS = [
+  [/Protecteur/, 'shield', 'var(--cc-effet-bouclier)'],
+  [/Dégâts/, 'warn', null],
+  [/Booster/, 'boost', 'var(--cc-effet-booster)'],
+  [/Captain Dark/, 'warn', null],
+  [/Captain Justice/, 'star', 'var(--cc-succes)'],
+  [/Sparky|Gigawatt/, 'bolt', 'var(--cc-effet-etourdi)'],
+  [/Hunny|miel/, 'coin', 'var(--cc-or)'],
+];
+
 function showMessage(text) {
   const mine = session;
   return new Promise((resolve) => {
@@ -1191,17 +1518,26 @@ function showMessage(text) {
       resolve();
     };
     mine.cancelAsk = finish;
-    const content = openModal('<h3></h3><button class="overlay-btn" data-act="ok">OK</button>');
-    content.querySelector('h3').textContent = text;
+    const [, iconName, chip] = MESSAGE_ICONS.find(([re]) => re.test(text)) || [null, 'quest', 'var(--cc-zone-a)'];
+    const amount = text.match(/([+−-])\s?(\d[\d   ]*)\s?GP/);
+    const down = amount && amount[1] !== '+';
+    const content = openModal(`
+      ${sheetHead(iconName, text, { chip: chip || undefined, loss: !chip })}
+      ${amount ? `<div class="msg-gain ${down ? 'down' : 'up'}">${icon('coin', 21)}${amount[1] === '-' ? '−' : amount[1]}${amount[2].trim()} GP</div>` : ''}
+      <div class="sheet-actions"><button class="btn btn-gold" data-act="ok">OK</button></div>
+    `);
     content.querySelector('[data-act=ok]').addEventListener('click', finish);
+    content.querySelector('[data-act=ok]').focus({ preventScroll: true });
   });
 }
 
+// === Fin de partie ===
+
 function showVictory(game) {
   const winner = game.players[game.winnerId];
-  const winnerEl = $('winner-name');
-  winnerEl.textContent = winner.name;
-  winnerEl.style.color = winner.color;
+  $('winner-name').textContent = winner.name;
+  $('winner-swatch').style.setProperty('--pc', winner.color);
+  $('winner-tag').hidden = winner.isHuman;
   $('winner-reason').textContent = game.winReason === 'lastStanding'
     ? 'Dernier joueur en lice : tous les autres ont fait faillite.'
     : `Objectif de ${gp(game.gpGoal)} GP atteint au tour ${game.turnNumber}.`;
@@ -1210,15 +1546,19 @@ function showVictory(game) {
   scoresEl.innerHTML = '';
   game.getScores().forEach((score, i) => {
     const row = document.createElement('div');
-    row.className = 'final-score-row';
+    row.className = `final-score-row${score.eliminated ? ' out' : ''}`;
+    row.style.setProperty('--pc', score.color);
     row.innerHTML = `
-      <span class="rank">#${i + 1}</span>
-      <span class="name" style="color:${score.color}"></span>
-      <span class="score">${score.eliminated ? 'faillite' : `${gp(score.netWorth)} GP`}</span>
+      <span class="rank">${i + 1}</span>
+      <span class="swatch"></span>
+      <span class="name"></span>
+      <span class="score">${score.eliminated ? 'Faillite' : `${gp(score.netWorth)} GP`}</span>
     `;
     row.querySelector('.name').textContent = score.name;
     scoresEl.appendChild(row);
   });
+
+  renderFortuneChart(game);
 
   // En ligne : l'hôte peut relancer avec les mêmes joueurs ; les autres attendent sa revanche
   const role = session?.online && onlinePlay ? onlinePlay.role : null;
@@ -1227,6 +1567,99 @@ function showVictory(game) {
   $('victory-online-note').hidden = role !== 'guest';
 
   showScreen('victory-screen');
+}
+
+// Courbe de la fortune de chaque joueur, tour après tour (relevés du journal de la partie),
+// avec l'objectif en pointillés, le nom au bout de chaque courbe, une info au survol et un tableau
+function renderFortuneChart(game) {
+  const block = $('fortune-block');
+  const chart = $('fortune-chart');
+  const legend = $('fortune-legend');
+  const points = game.journal.entries.filter(e => e.type === 'turn' && Array.isArray(e.players));
+  const end = game.journal.entries.find(e => e.type === 'end')?.final;
+  if (end) points.push(end);
+  if (points.length < 2) {
+    block.hidden = true;
+    return;
+  }
+  block.hidden = false;
+
+  const W = 480;
+  const H = 200;
+  const pad = { left: 52, right: 64, top: 12, bottom: 24 };
+  const maxNet = Math.max(game.gpGoal, ...points.flatMap(p => p.players.map(q => q.net)));
+  const top = Math.ceil(maxNet / 2500) * 2500;
+  const x = i => pad.left + (i / (points.length - 1)) * (W - pad.left - pad.right);
+  const y = v => pad.top + (1 - Math.max(0, v) / top) * (H - pad.top - pad.bottom);
+  const ticks = [];
+  for (let v = 0; v <= top; v += top <= 10000 ? 2500 : 5000) ticks.push(v);
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fortune des joueurs au fil des tours">`;
+  for (const v of ticks) {
+    svg += `<line class="grid" x1="${pad.left}" x2="${W - pad.right}" y1="${y(v)}" y2="${y(v)}"/>`;
+    svg += `<text class="axis" x="${pad.left - 6}" y="${y(v) + 4}" text-anchor="end">${gp(v)}</text>`;
+  }
+  svg += `<line class="goal" x1="${pad.left}" x2="${W - pad.right}" y1="${y(game.gpGoal)}" y2="${y(game.gpGoal)}"/>`;
+  svg += `<text class="goal-label" x="${pad.left + 4}" y="${y(game.gpGoal) - 5}">Objectif</text>`;
+  svg += `<text class="axis" x="${pad.left}" y="${H - 6}">Tour ${points[0].turn}</text>`;
+  svg += `<text class="axis" x="${W - pad.right}" y="${H - 6}" text-anchor="end">Tour ${points[points.length - 1].turn}</text>`;
+  // Courbes en escalier : la fortune change d'un relevé à l'autre
+  const labels = [];
+  game.players.forEach((player) => {
+    let d = '';
+    points.forEach((pt, i) => {
+      const net = pt.players.find(q => q.id === player.id)?.net ?? 0;
+      d += i === 0 ? `M${x(i)} ${y(net)}` : `H${x(i)}V${y(net)}`;
+    });
+    svg += `<path class="series" d="${d}" style="stroke:${curveColor(player.color)}"/>`;
+    const last = points[points.length - 1].players.find(q => q.id === player.id)?.net ?? 0;
+    labels.push({ y: y(last), name: player.name });
+  });
+  // Noms au bout des courbes, écartés s'ils se chevauchent
+  labels.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i - 1].y + 13);
+  for (const label of labels) svg += `<text class="axis" x="${W - pad.right + 6}" y="${label.y + 4}">${escapeHtml(label.name)}</text>`;
+  svg += `<line class="hover-line" x1="0" x2="0" y1="${pad.top}" y2="${H - pad.bottom}" visibility="hidden" style="stroke:var(--cc-encre-pale);stroke-width:1"/>`;
+  svg += '</svg>';
+  chart.innerHTML = `${svg}<div class="chart-tip tile-tooltip hidden"></div>
+    <button class="menu-link chart-table-btn" type="button">${icon('grid')}Voir en tableau</button>
+    <div class="chart-table" hidden></div>`;
+
+  legend.innerHTML = game.players.map(p => `<span style="--pc:${curveColor(p.color)}"><i></i>${escapeHtml(p.name)}</span>`).join('');
+
+  // Survol : ligne verticale et valeurs de chacun à ce tour
+  const svgEl = chart.querySelector('svg');
+  const tip = chart.querySelector('.chart-tip');
+  const line = chart.querySelector('.hover-line');
+  svgEl.addEventListener('pointermove', (e) => {
+    const rect = svgEl.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) * (W / rect.width);
+    const i = Math.max(0, Math.min(points.length - 1, Math.round((sx - pad.left) / (W - pad.left - pad.right) * (points.length - 1))));
+    line.setAttribute('x1', x(i));
+    line.setAttribute('x2', x(i));
+    line.setAttribute('visibility', 'visible');
+    const rows = game.players.map((p) => {
+      const net = points[i].players.find(q => q.id === p.id)?.net ?? 0;
+      return `<span class="k"><span class="tt-swatch" style="--pc:${curveColor(p.color)}"></span> ${escapeHtml(p.name)}</span><span class="v num">${gp(net)} GP</span>`;
+    }).join('');
+    showTooltip(tip, `<div class="tt-head plain"><span class="tt-title">Tour ${points[i].turn}</span></div><div class="tt-rows">${rows}</div>`, e.clientX, e.clientY, e.pointerType === 'touch');
+  });
+  svgEl.addEventListener('pointerleave', () => {
+    line.setAttribute('visibility', 'hidden');
+    hideTooltip(tip);
+  });
+
+  // Vue en tableau : une ligne par tour, avec le dernier relevé du tour (un par joueur sinon)
+  const table = chart.querySelector('.chart-table');
+  const perTurn = [...new Map(points.map(pt => [pt.turn, pt])).values()];
+  table.innerHTML = `<table><thead><tr><th>Tour</th>${game.players.map(p => `<th>${escapeHtml(p.name)}</th>`).join('')}</tr></thead><tbody>${
+    perTurn.map(pt => `<tr><td>${pt.turn}</td>${game.players.map(p => `<td>${gp(pt.players.find(q => q.id === p.id)?.net ?? 0)}</td>`).join('')}</tr>`).join('')
+  }</tbody></table>`;
+  const tableBtn = chart.querySelector('.chart-table-btn');
+  tableBtn.addEventListener('click', () => {
+    table.hidden = !table.hidden;
+    tableBtn.lastChild.textContent = table.hidden ? 'Voir en tableau' : 'Masquer le tableau';
+  });
 }
 
 $('btn-rematch').addEventListener('click', () => {
@@ -1274,9 +1707,17 @@ const ui = {
 
     const banner = $('announce-banner');
     banner.style.setProperty('--pc', player.color);
-    $('announce-icon').textContent = event.icon;
-    $('announce-title').innerHTML = `<b>${escapeHtml(player.name)}</b> — ${escapeHtml(event.title)}`;
+    banner.style.setProperty('--announce-ms', `${ms}ms`);
+    $('announce-icon').innerHTML = icon(iconForEmoji(event.icon), 28);
+    const isHand = HAND_DEFINITIONS.some(h => h.name === event.title);
+    $('announce-who').textContent = isHand ? `${player.name} joue une main` : player.name;
+    $('announce-title').textContent = event.title;
     $('announce-text').textContent = event.text;
+    // La jauge repart de plein à chaque annonce
+    const gauge = $('announce-gauge-fill');
+    gauge.style.animation = 'none';
+    void gauge.offsetWidth;
+    gauge.style.animation = '';
     banner.classList.remove('hidden');
 
     // La plaque du nouveau propriétaire n'apparaîtra qu'à l'arrivée de la caméra
@@ -1395,7 +1836,8 @@ function setOnlineStatus(text) {
 
 function setOnlineMessage(text, kind = 'info') {
   const el = $('online-message');
-  el.textContent = text || '';
+  const icons = { error: 'warn', info: 'info', success: 'check' };
+  el.innerHTML = text ? `${icon(icons[kind] || 'info')}<span>${escapeHtml(text)}</span>` : '';
   el.className = `online-message ${kind}`;
   el.hidden = !text;
 }
@@ -1494,8 +1936,10 @@ function onlineEnded(text) {
   if (session.pick) session.pick.finish(null);
   closeBanner();
   setActionButtons(null);
-  const content = openModal('<h3></h3><button class="overlay-btn" data-act="menu">Revenir au menu</button>');
-  content.querySelector('h3').textContent = text;
+  const content = openModal(`
+    ${sheetHead('warn', text, { loss: true })}
+    <div class="sheet-actions"><button class="btn btn-gold" data-act="menu">${icon('home', 21)}Revenir au menu</button></div>
+  `);
   content.querySelector('[data-act=menu]').addEventListener('click', () => {
     endSession();
     showMenu();
@@ -1588,8 +2032,13 @@ function renderOnline() {
   const play = onlinePlay;
   $('online-entry').hidden = !!play;
   $('online-lobby').hidden = !play;
-  $('btn-online-back').textContent = play ? 'Quitter le salon' : 'Retour';
-  if (!play) return;
+  $('online-title').textContent = play ? 'Salon' : 'Jouer en ligne';
+  $('btn-online-back').innerHTML = play ? `${icon('exit')}Quitter le salon` : 'Retour';
+  if (!play) {
+    $('btn-online-start').hidden = true;
+    $('lobby-wait').hidden = true;
+    return;
+  }
 
   const host = play.role === 'host';
   const lobby = play.lobby;
@@ -1598,6 +2047,7 @@ function renderOnline() {
 
   const list = $('lobby-players');
   list.innerHTML = '';
+  $('lobby-count').textContent = lobby ? `Joueurs · ${lobby.players.length} / ${MAX_PLAYERS}` : 'Joueurs';
   if (!lobby) {
     list.innerHTML = '<li class="empty">Connexion au salon…</li>';
   } else {
@@ -1605,8 +2055,10 @@ function renderOnline() {
       const li = document.createElement('li');
       li.style.setProperty('--pc', PLAYER_COLORS[i % PLAYER_COLORS.length]);
       const note = !p.versionOk ? 'version différente' : !p.connected ? 'déconnecté' : p.silent ? 'ne répond plus' : '';
-      li.innerHTML = `<span class="lp-name"></span>${i === lobby.you ? '<span class="p-tag you">vous</span>' : ''}`
-        + (note ? `<span class="lp-note">${note}</span>` : '');
+      li.innerHTML = '<span class="lp-swatch"></span><span class="lp-name"></span>'
+        + (note ? `<span class="lp-note">${icon('warn')}${note}</span>` : '')
+        + (i === lobby.you ? '<span class="tag gold">vous</span>' : '')
+        + (i === 0 ? '<span class="tag">hôte</span>' : '');
       li.querySelector('.lp-name').textContent = p.name;
       list.appendChild(li);
     });
@@ -1614,6 +2066,8 @@ function renderOnline() {
 
   $('lobby-settings').hidden = !host;
   $('btn-online-start').hidden = !host;
+  $('lobby-wait').hidden = host;
+  $('lobby-host-settings').hidden = host || !lobby?.info;
   if (host) {
     // Pas plus de joueurs IA que de places libres
     const humans = lobby ? lobby.players.filter(p => p.connected).length : 1;
@@ -1623,14 +2077,19 @@ function renderOnline() {
     select.innerHTML = '';
     for (let n = 0; n <= max; n++) select.add(new Option(String(n), String(n)));
     select.value = String(wanted);
+    refreshSegmented(select);
+    refreshSegmented($('online-goal'));
+    $('online-goal-hint').hidden = $('online-goal').value !== '3000';
     const problem = play.session.referee.startProblem({ aiPlayers: AI_NAMES.slice(0, wanted) });
     $('btn-online-start').disabled = !!problem;
     $('lobby-info').textContent = problem || 'Tout le monde est là ? Lancez la partie.';
   } else {
     const info = lobby?.info;
-    $('lobby-info').textContent = info
-      ? `${info.plateau} · objectif ${gp(info.objectif)} GP · ${info.ia} joueur${info.ia > 1 ? 's' : ''} IA. En attente du lancement par l'hôte…`
-      : (lobby ? 'En attente du lancement par l\'hôte…' : '');
+    if (info) {
+      const rows = [['Plateau', info.plateau], ['Objectif', `${gp(info.objectif)} GP`], ['Joueurs IA', String(info.ia)]];
+      $('lobby-host-rows').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`).join('');
+    }
+    $('lobby-info').textContent = lobby ? 'L\'hôte choisit les réglages et lance la partie.' : '';
   }
   if (lobby && lobby.players[lobby.you]?.versionOk === false) {
     setOnlineMessage('Votre version du jeu diffère de celle de l\'hôte : rechargez la page. Juste après une'
@@ -1733,6 +2192,8 @@ $('btn-online-back').addEventListener('click', () => {
   setOnlineMessage('');
   showMenu();
 });
+// La flèche de l'en-tête fait comme le bouton du bas (quitter le salon, ou revenir au menu)
+$('btn-online-head-back').addEventListener('click', () => $('btn-online-back').click());
 
 for (const id of ['online-board', 'online-goal', 'online-ai']) {
   $(id).addEventListener('change', () => {
@@ -1760,11 +2221,11 @@ $('btn-invite').addEventListener('click', async () => {
   $('invite-link').hidden = false;
   try {
     if (navigator.share && isPhone()) {
-      await navigator.share({ title: 'Command Board', text: `Rejoins ma partie de Command Board (salon ${onlinePlay.code})`, url: link });
+      await navigator.share({ title: 'Chasse-Commandes', text: `Rejoins ma partie de Chasse-Commandes (salon ${onlinePlay.code})`, url: link });
       return;
     }
     await navigator.clipboard.writeText(link);
-    setOnlineMessage('Lien copié : envoyez-le aux autres joueurs.', 'info');
+    setOnlineMessage('Lien d\'invitation copié : envoyez-le aux autres joueurs.', 'success');
   } catch { /* partage annulé, presse-papiers refusé : le lien reste affiché */ }
 });
 
@@ -1845,6 +2306,101 @@ if (['localhost', '127.0.0.1'].includes(window.location.hostname)) {
       showMenu();
     },
   };
+}
+
+// === Éditeur de plateaux : palette, zones, taille ===
+// L'éditeur (js/mapBuilder.js) lit toujours ses listes déroulantes : ces boutons les règlent.
+
+const BUILDER_ELEMENTS = {
+  empty: ['Vide', 'Efface la case touchée.'],
+  redCheckpoint: ['CP rouge', 'Un seul checkpoint par couleur.'],
+  blueCheckpoint: ['CP bleu', 'Un seul checkpoint par couleur.'],
+  yellowCheckpoint: ['CP jaune', 'Un seul checkpoint par couleur.'],
+  greenCheckpoint: ['CP vert', 'Un seul checkpoint par couleur.'],
+  dice: ['Prize Cube', 'Départ de la piste de dégâts.'],
+  damagePanel: ['Dégâts', 'Case de la piste du Prize Cube.'],
+  horizontalTeleporter: ['Télép. horiz.', 'Relie deux cases sur une même ligne.'],
+  verticalTeleporter: ['Télép. vert.', 'Relie deux cases sur une même colonne.'],
+  bonusPanel: ['Bonus', 'Case qui porte déjà une carte.'],
+  commandPanel: ['Commande', 'Case à acheter : choisissez sa zone dessous.'],
+  gpBoosterPanel: ['Booster', 'Son pourcentage monte à chaque passage.'],
+  specialPanel: ['Événement', 'Tire un événement au hasard.'],
+  startPanel: ['Départ', 'Une seule case Départ par plateau.'],
+};
+
+function initBuilderControls() {
+  const select = $('builder-element');
+  const palette = $('builder-palette');
+  for (const option of select.querySelectorAll('option')) {
+    const [short] = BUILDER_ELEMENTS[option.value] || [option.textContent];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'palette-btn';
+    btn.dataset.value = option.value;
+    btn.title = option.textContent;
+    btn.innerHTML = option.value === 'empty' ? '<span class="empty-cell"></span>' : `<img src="images/${option.value}.png" alt="">`;
+    btn.append(short);
+    btn.addEventListener('click', () => {
+      select.value = option.value;
+      select.dispatchEvent(new Event('change'));
+    });
+    palette.appendChild(btn);
+  }
+  const syncPalette = () => {
+    const current = select.value;
+    palette.querySelectorAll('.palette-btn').forEach((btn) => {
+      const option = select.querySelector(`option[value="${btn.dataset.value}"]`);
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === current));
+      btn.disabled = !!option?.disabled;
+    });
+    const [, note] = BUILDER_ELEMENTS[current] || ['', ''];
+    $('builder-current-name').textContent = select.selectedOptions[0]?.textContent || current;
+    $('builder-current-note').textContent = note;
+  };
+  // L'éditeur change l'élément de lui-même (checkpoint posé : retour à « Vide ») et met
+  // toujours l'aperçu à jour : on suit l'aperçu et les options désactivées
+  new MutationObserver(syncPalette).observe($('builder-preview'), { attributes: true, attributeFilter: ['class'] });
+  new MutationObserver(syncPalette).observe(select, { subtree: true, attributes: true, attributeFilter: ['disabled'] });
+  select.addEventListener('change', syncPalette);
+  syncPalette();
+
+  // Zones des cases commande
+  const zoneSelect = $('builder-zone');
+  const zones = $('builder-zones');
+  for (const option of zoneSelect.options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `zone-btn${option.value ? '' : ' none'}`;
+    btn.dataset.value = option.value;
+    btn.title = option.textContent;
+    btn.textContent = option.value || 'Aucune';
+    if (option.value) btn.style.setProperty('--zc', ZONE_COLORS[ZONE_IDS.indexOf(option.value)]);
+    btn.addEventListener('click', () => {
+      zoneSelect.value = option.value;
+      zoneSelect.dispatchEvent(new Event('change'));
+    });
+    zones.appendChild(btn);
+  }
+  const syncZones = () => zones.querySelectorAll('.zone-btn').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.value === zoneSelect.value)));
+  zoneSelect.addEventListener('change', syncZones);
+  syncZones();
+
+  // Taille de la grille : − et +
+  const sizeInput = $('builder-grid-size');
+  const stepSize = (delta) => {
+    const size = Math.max(Number(sizeInput.min), Math.min(Number(sizeInput.max), (Number(sizeInput.value) || 10) + delta));
+    if (size === Number(sizeInput.value)) return;
+    sizeInput.value = size;
+    sizeInput.dispatchEvent(new Event('change'));
+  };
+  $('builder-size-minus').addEventListener('click', () => stepSize(-1));
+  $('builder-size-plus').addEventListener('click', () => stepSize(1));
+
+  // Génération : Petit, Moyen, Grand (le nombre de cases reste dans l'infobulle)
+  const genSize = $('builder-gen-size');
+  for (const option of genSize.options) option.dataset.short = option.textContent.split(' (')[0];
+  refreshSegmented(genSize);
+  document.querySelectorAll('.segmented[data-select="builder-gen-size"] button').forEach((btn, i) => { btn.title = genSize.options[i].textContent; });
 }
 
 const boardsReady = loadBoards();

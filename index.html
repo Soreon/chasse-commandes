@@ -3,10 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0a0e1a">
+  <meta name="theme-color" content="#23263f">
   <meta name="mobile-web-app-capable" content="yes">
-  <title>Command Board - Kingdom Hearts</title>
+  <title>Chasse-Commandes</title>
   <link rel="icon" href="images/dice.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;600;700&family=Rubik:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="css/biseau-variables.css">
   <link rel="stylesheet" href="css/style.css">
   <script type="importmap">
   {
@@ -18,9 +22,11 @@
   </script>
 </head>
 <body>
+  <!-- Les éléments marqués data-icon reçoivent leur icône pixel au chargement (js/icons.js) -->
+
   <!-- Menu principal -->
   <div id="main-menu" class="screen active">
-    <!-- Décor : cases du plateau qui flottent en perspective -->
+    <!-- Décor : cases du plateau qui flottent en perspective, sous un voile -->
     <div class="menu-bg" aria-hidden="true">
       <span style="background-image:url('images/coloredCommandPanel/1.png');--x:8%;--y:18%;--s:92px;--d:0s"></span>
       <span style="background-image:url('images/blueCheckpoint.png');--x:20%;--y:68%;--s:120px;--d:-4s"></span>
@@ -33,110 +39,168 @@
       <span style="background-image:url('images/coloredCommandPanel/14.png');--x:44%;--y:84%;--s:72px;--d:-3s"></span>
       <span style="background-image:url('images/gpBoosterPanel.png');--x:55%;--y:8%;--s:52px;--d:-8s"></span>
     </div>
-    <div class="menu-container">
+    <main class="menu-container">
+      <svg class="menu-logo" width="56" height="56" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true">
+        <path d="M6 0h2v1h-2zM4 1h6v1h-6zM2 2h10v1h-10zM0 3h14v1h-14zM2 4h10v1h-10zM4 5h6v1h-6zM6 6h2v1h-2z" fill="#ffd84d"/>
+        <path d="M0 4h2v7h-2zM2 5h2v7h-2zM4 6h2v7h-2zM6 7h1v7h-1z" fill="#f0a020"/>
+        <path d="M12 4h2v7h-2zM10 5h2v7h-2zM8 6h2v7h-2zM7 7h1v7h-1z" fill="#c27a00"/>
+        <path d="M6 2h2v1h-2zM5 3h4v1h-4zM6 4h2v1h-2z" fill="#1b1530"/>
+      </svg>
       <div class="menu-kicker">Jeu de plateau</div>
-      <h1 class="game-title">Command Board</h1>
+      <h1 class="game-title">Chasse-Commandes</h1>
       <p class="menu-tagline">Achetez des cases, encaissez les péages, bouclez le tour avant les autres.</p>
-      <div class="menu-options">
-        <button id="btn-resume" class="menu-btn primary" hidden><span class="menu-ico">▶</span>Reprendre la partie</button>
-        <button id="btn-start" class="menu-btn"><span class="menu-ico">✦</span>Nouvelle partie</button>
-        <button id="btn-online" class="menu-btn"><span class="menu-ico">⇄</span>Jouer en ligne</button>
-        <button id="btn-builder" class="menu-btn"><span class="menu-ico">▦</span>Éditeur de plateaux</button>
-        <button id="btn-rules" class="menu-btn"><span class="menu-ico">?</span>Règles</button>
-        <button id="btn-last-journal" class="menu-link" hidden>Télécharger le journal de la dernière partie</button>
-      </div>
-    </div>
+      <nav class="menu-options" aria-label="Menu principal">
+        <button id="btn-resume" class="menu-row gold" hidden>
+          <span class="menu-ico" data-icon="play" data-size="21"></span>
+          <span class="menu-txt"><span class="menu-label">Reprendre la partie</span><span class="menu-sub" id="resume-sub"></span></span>
+          <span class="menu-chev" data-icon="chev" data-size="7"></span>
+        </button>
+        <button id="btn-start" class="menu-row">
+          <span class="menu-ico" style="--chip:var(--cc-zone-c)" data-icon="die"></span>
+          <span class="menu-txt"><span class="menu-label">Nouvelle partie</span></span>
+          <span class="menu-chev" data-icon="chev" data-size="7"></span>
+        </button>
+        <button id="btn-online" class="menu-row">
+          <span class="menu-ico" style="--chip:var(--cc-zone-b)" data-icon="online"></span>
+          <span class="menu-txt"><span class="menu-label">Jouer en ligne</span></span>
+          <span class="menu-chev" data-icon="chev" data-size="7"></span>
+        </button>
+        <button id="btn-builder" class="menu-row">
+          <span class="menu-ico" style="--chip:#6fe3a0" data-icon="grid"></span>
+          <span class="menu-txt"><span class="menu-label">Éditeur de plateaux</span><span class="menu-sub phone-only">Sur ordinateur pour l'instant</span></span>
+          <span class="menu-chev" data-icon="chev" data-size="7"></span>
+        </button>
+        <button id="btn-rules" class="menu-row">
+          <span class="menu-ico" style="--chip:var(--cc-zone-a)" data-icon="book"></span>
+          <span class="menu-txt"><span class="menu-label">Règles</span></span>
+          <span class="menu-chev" data-icon="chev" data-size="7"></span>
+        </button>
+      </nav>
+      <button id="btn-last-journal" class="menu-link" hidden><span data-icon="dl"></span>Télécharger le journal de la dernière partie</button>
+    </main>
   </div>
 
-  <!-- Configuration de la partie -->
-  <div id="setup-screen" class="screen">
-    <div class="setup-container">
-      <h2>Configuration de la partie</h2>
-      <div class="setup-field">
-        <label for="player-name">Nom du joueur :</label>
-        <input type="text" id="player-name" value="Ventus" maxlength="12">
+  <!-- Nouvelle partie -->
+  <div id="setup-screen" class="screen form-screen">
+    <header class="screen-bar">
+      <button id="btn-setup-head-back" class="icon-btn" aria-label="Retour au menu"><span data-icon="back" data-size="21"></span></button>
+      <h2>Nouvelle partie</h2>
+    </header>
+    <div class="form-scroll">
+      <div class="form-body">
+        <div class="field">
+          <div class="field-head"><label class="label" for="player-name">Nom du joueur</label><span class="label" id="player-name-count"></span></div>
+          <input type="text" id="player-name" class="input" value="Ventus" maxlength="12" autocomplete="nickname">
+        </div>
+        <div class="field">
+          <span class="label" id="opponent-count-label">Adversaires IA</span>
+          <select id="opponent-count" class="sr-select" aria-labelledby="opponent-count-label">
+            <option value="1">1</option>
+            <option value="2" selected>2</option>
+          </select>
+          <div class="segmented" data-select="opponent-count" aria-labelledby="opponent-count-label"></div>
+        </div>
+        <div class="field">
+          <span class="label" id="gp-goal-label">Objectif de fortune</span>
+          <select id="gp-goal" class="sr-select" aria-labelledby="gp-goal-label">
+            <option value="5000" data-short="5 000">5 000 GP</option>
+            <option value="7500" data-short="7 500" selected>7 500 GP</option>
+            <option value="10000" data-short="10 000">10 000 GP</option>
+          </select>
+          <div class="segmented" data-select="gp-goal" data-unit="GP" aria-labelledby="gp-goal-label"></div>
+        </div>
+        <div class="field">
+          <label class="label" for="board-select">Plateau</label>
+          <div class="select-wrap"><select id="board-select" class="input"></select><span class="select-caret" data-icon="caret"></span></div>
+          <p class="hint" id="board-select-info"></p>
+        </div>
+        <label class="check-row" for="spectator-mode">
+          <input type="checkbox" id="spectator-mode">
+          <span class="check-box" data-icon="check"></span>
+          <span class="check-text"><b>Mode spectateur</b><small>Les IA jouent entre elles, vous regardez.</small></span>
+        </label>
+        <p id="setup-error" class="form-error" hidden></p>
       </div>
-      <div class="setup-field">
-        <label for="opponent-count">Nombre d'adversaires :</label>
-        <select id="opponent-count">
-          <option value="1">1</option>
-          <option value="2" selected>2</option>
-        </select>
-      </div>
-      <div class="setup-field">
-        <label for="gp-goal">Objectif :</label>
-        <select id="gp-goal">
-          <option value="5000">5 000 GP</option>
-          <option value="7500" selected>7 500 GP</option>
-          <option value="10000">10 000 GP</option>
-        </select>
-      </div>
-      <div class="setup-field">
-        <label for="board-select">Plateau :</label>
-        <select id="board-select"></select>
-      </div>
-      <div class="setup-field">
-        <label for="spectator-mode">Mode spectateur (IA contre IA)</label>
-        <input type="checkbox" id="spectator-mode">
-      </div>
-      <p id="setup-error" class="setup-error" hidden></p>
-      <button id="btn-play" class="menu-btn">Jouer !</button>
-      <button id="btn-back-menu" class="menu-btn secondary">Retour</button>
     </div>
+    <footer class="screen-foot">
+      <button id="btn-back-menu" class="btn">Retour</button>
+      <button id="btn-play" class="btn btn-gold"><span data-icon="play" data-size="21"></span>Jouer !</button>
+    </footer>
   </div>
 
   <!-- Jeu en ligne : entrée (créer ou rejoindre un salon), puis salon -->
-  <div id="online-screen" class="screen">
-    <div class="setup-container online-container">
-      <h2>Jouer en ligne</h2>
-      <div id="online-entry">
-        <div class="setup-field">
-          <label for="online-name">Votre nom :</label>
-          <input type="text" id="online-name" maxlength="12" autocomplete="nickname">
+  <div id="online-screen" class="screen form-screen">
+    <header class="screen-bar">
+      <button id="btn-online-head-back" class="icon-btn" aria-label="Retour"><span data-icon="back" data-size="21"></span></button>
+      <h2 id="online-title">Jouer en ligne</h2>
+    </header>
+    <div class="form-scroll">
+      <div class="form-body online-container">
+        <div id="online-entry">
+          <p class="note info"><span data-icon="info"></span><span>Jusqu'à 3 joueurs, humains ou IA. La partie se déroule sur l'appareil de
+            l'hôte : il garde la page ouverte jusqu'à la fin.</span></p>
+          <div class="field">
+            <label class="label" for="online-name">Votre nom</label>
+            <input type="text" id="online-name" class="input" maxlength="12" autocomplete="nickname">
+          </div>
+          <button id="btn-host" class="btn btn-gold btn-block"><span data-icon="plus" data-size="21"></span>Créer un salon</button>
+          <p class="hint center">Vous serez l'hôte de la partie.</p>
+          <div class="online-or"><span>ou</span></div>
+          <div class="field">
+            <label class="label" for="online-code">Rejoindre un salon · code à 4 caractères</label>
+            <div class="online-join">
+              <input type="text" id="online-code" class="input code-input" maxlength="5" placeholder="CODE" autocomplete="off"
+                     autocapitalize="characters" spellcheck="false">
+              <button id="btn-join" class="btn"><span data-icon="enter"></span>Rejoindre</button>
+            </div>
+          </div>
         </div>
-        <button id="btn-host" class="menu-btn">Créer un salon</button>
-        <div class="online-or">ou</div>
-        <div class="online-join">
-          <input type="text" id="online-code" maxlength="5" placeholder="CODE" autocomplete="off"
-                 autocapitalize="characters" spellcheck="false" aria-label="Code du salon">
-          <button id="btn-join" class="menu-btn">Rejoindre</button>
+        <div id="online-lobby" hidden>
+          <div class="room-code-box">
+            <span class="label">Code du salon</span>
+            <span id="room-code"></span>
+            <button id="btn-invite" class="btn btn-block"><span data-icon="share"></span>Partager le lien d'invitation</button>
+            <p id="invite-link" class="hint" hidden></p>
+          </div>
+          <div class="label section-label" id="lobby-count">Joueurs</div>
+          <ul id="lobby-players"></ul>
+          <div id="lobby-settings">
+            <div class="label section-label">Réglages</div>
+            <div class="field">
+              <label class="label" for="online-board">Plateau</label>
+              <div class="select-wrap"><select id="online-board" class="input"></select><span class="select-caret" data-icon="caret"></span></div>
+            </div>
+            <div class="field">
+              <span class="label" id="online-goal-label">Objectif (GP)</span>
+              <select id="online-goal" class="sr-select" aria-labelledby="online-goal-label">
+                <option value="3000" data-short="3 000">3 000 GP (partie courte)</option>
+                <option value="5000" data-short="5 000">5 000 GP</option>
+                <option value="7500" data-short="7 500" selected>7 500 GP</option>
+                <option value="10000" data-short="10 000">10 000 GP</option>
+              </select>
+              <div class="segmented" data-select="online-goal" aria-labelledby="online-goal-label"></div>
+              <p class="hint" id="online-goal-hint">3 000 GP : partie courte.</p>
+            </div>
+            <div class="field">
+              <span class="label" id="online-ai-label">Joueurs IA</span>
+              <select id="online-ai" class="sr-select" aria-labelledby="online-ai-label"></select>
+              <div class="segmented" data-select="online-ai" aria-labelledby="online-ai-label"></div>
+            </div>
+          </div>
+          <div id="lobby-host-settings" hidden>
+            <div class="label section-label">Réglages de l'hôte</div>
+            <dl class="info-rows" id="lobby-host-rows"></dl>
+          </div>
+          <p id="lobby-info" class="hint"></p>
         </div>
-        <p class="online-hint">Jusqu'à 3 joueurs, humains ou IA. La partie se déroule sur l'appareil de
-          l'hôte : il garde la page ouverte jusqu'à la fin.</p>
+        <p id="online-message" class="online-message" hidden></p>
       </div>
-      <div id="online-lobby" hidden>
-        <div class="room-code-box">
-          <span class="room-label">Code du salon</span>
-          <span id="room-code"></span>
-        </div>
-        <button id="btn-invite" class="menu-btn secondary">Partager le lien d'invitation</button>
-        <p id="invite-link" class="online-hint" hidden></p>
-        <ul id="lobby-players"></ul>
-        <div id="lobby-settings">
-          <div class="setup-field">
-            <label for="online-board">Plateau :</label>
-            <select id="online-board"></select>
-          </div>
-          <div class="setup-field">
-            <label for="online-goal">Objectif :</label>
-            <select id="online-goal">
-              <option value="3000">3 000 GP (partie courte)</option>
-              <option value="5000">5 000 GP</option>
-              <option value="7500" selected>7 500 GP</option>
-              <option value="10000">10 000 GP</option>
-            </select>
-          </div>
-          <div class="setup-field">
-            <label for="online-ai">Joueurs IA :</label>
-            <select id="online-ai"></select>
-          </div>
-        </div>
-        <p id="lobby-info" class="online-hint"></p>
-        <button id="btn-online-start" class="menu-btn primary">Lancer la partie</button>
-      </div>
-      <p id="online-message" class="online-message" hidden></p>
-      <button id="btn-online-back" class="menu-btn secondary">Retour</button>
     </div>
+    <footer class="screen-foot">
+      <button id="btn-online-back" class="btn">Retour</button>
+      <button id="btn-online-start" class="btn btn-gold"><span data-icon="play" data-size="21"></span>Lancer la partie</button>
+      <div id="lobby-wait" class="wait-plate" hidden><span class="wait-dots" aria-hidden="true"><i></i><i></i><i></i></span>En attente du lancement par l'hôte…</div>
+    </footer>
   </div>
 
   <!-- Écran de jeu -->
@@ -144,61 +208,84 @@
     <!-- Barre du haut -->
     <div id="hud-top">
       <!-- Sur téléphone, les commandes ci-dessous sont repliées derrière ce bouton -->
-      <button id="btn-hud-menu" class="hud-btn" aria-label="Commandes de la partie" aria-expanded="false">&#9776;</button>
+      <button id="btn-hud-menu" class="icon-btn" aria-label="Commandes de la partie" aria-expanded="false"><span data-icon="menu" data-size="21"></span></button>
       <div id="hud-controls">
-        <button id="btn-quit" class="hud-btn" title="Revenir au menu (la partie est sauvegardée à chaque tour)">Menu</button>
-        <button id="btn-pause" class="hud-btn" title="Mettre la partie en pause">Pause</button>
-        <button id="btn-speed" class="hud-btn" title="Vitesse des animations et des tours de l'IA">Vitesse ×1</button>
-        <button id="btn-autopilot" class="hud-btn" title="En ligne : l'IA joue à votre place le temps de vous absenter" hidden>Laisser jouer l'IA</button>
-        <button id="btn-journal" class="hud-btn" title="Télécharger le journal détaillé de la partie (déroulé du jeu et informations techniques)">Journal</button>
-        <button id="btn-follow" class="hud-btn active" title="La caméra suit le joueur dont c'est le tour">Suivi caméra</button>
-        <button id="btn-fullscreen" class="hud-btn" title="Afficher le jeu sur tout l'écran" hidden>Plein écran</button>
+        <div class="controls-head">
+          <span class="controls-title">Commandes</span>
+          <button id="btn-controls-close" class="icon-btn" aria-label="Fermer les commandes"><span data-icon="close"></span></button>
+        </div>
+        <button id="btn-quit" class="hud-btn" title="Revenir au menu (la partie est sauvegardée à chaque tour)"><span data-icon="home"></span><span class="hud-label wide-only">Menu</span><span class="hud-label compact-only">Revenir au menu</span></button>
+        <button id="btn-pause" class="hud-btn" title="Mettre la partie en pause"><span data-icon="pause"></span><span class="hud-label">Pause</span></button>
+        <button id="btn-speed" class="hud-btn" title="Vitesse des animations et des tours de l'IA"><span data-icon="speed"></span><span class="hud-label">Vitesse ×1</span></button>
+        <button id="btn-autopilot" class="hud-btn" title="En ligne : l'IA joue à votre place le temps de vous absenter" hidden><span data-icon="robot"></span><span class="hud-label">Laisser jouer l'IA</span></button>
+        <button id="btn-journal" class="hud-btn" title="Télécharger le journal détaillé de la partie (déroulé du jeu et informations techniques)"><span data-icon="log"></span><span class="hud-label">Journal</span></button>
+        <button id="btn-follow" class="hud-btn active" aria-pressed="true" title="La caméra suit le joueur dont c'est le tour"><span data-icon="target"></span><span class="hud-label">Suivi caméra</span></button>
+        <button id="btn-fullscreen" class="hud-btn" title="Afficher le jeu sur tout l'écran" hidden><span data-icon="full"></span><span class="hud-label">Plein écran</span></button>
         <div id="debug-menu">
-          <button id="debug-toggle" class="hud-btn" title="Réglages de la caméra">&#9881;</button>
+          <button id="debug-toggle" class="hud-btn" title="Réglages de la caméra" aria-label="Réglages de la caméra"><span data-icon="gear"></span></button>
           <div id="debug-panel" class="hidden">
-            <label for="debug-tilt">Inclinaison <span id="debug-tilt-val">50</span>°</label>
+            <div class="label">Caméra</div>
+            <label for="debug-tilt"><span>Inclinaison</span><span class="range-val"><span id="debug-tilt-val">50</span>°</span></label>
             <input id="debug-tilt" type="range" min="5" max="85" value="50">
-            <label for="debug-pan">Rotation <span id="debug-pan-val">0</span>°</label>
-            <input id="debug-pan" type="range" min="0" max="360" value="0">            <label class="check" for="opt-scenery"><input id="opt-scenery" type="checkbox" checked> Décor autour du plateau</label>
+            <label for="debug-pan"><span>Rotation</span><span class="range-val"><span id="debug-pan-val">0</span>°</span></label>
+            <input id="debug-pan" type="range" min="0" max="360" value="0">
+            <label class="check-row small" for="opt-scenery">
+              <input id="opt-scenery" type="checkbox" checked>
+              <span class="check-box" data-icon="check"></span>
+              <span class="check-text">Décor autour du plateau</span>
+            </label>
           </div>
         </div>
       </div>
       <!-- À qui c'est de jouer (l'argent et la fortune sont dans le panneau des joueurs) -->
       <div id="turn-status">
-        <span class="turn-chip">Tour <span id="turn-number">1</span></span>
+        <span class="turn-chip"><span class="turn-chip-label">Tour</span><span id="turn-number">1</span></span>
         <span id="turn-dot"></span>
         <span id="turn-who"></span>
       </div>
-      <div id="gp-goal-display">Objectif <span id="goal-value">7 500</span> GP</div>
+      <div id="gp-goal-display"><span class="label">Objectif</span><span class="goal-num"><span id="goal-value">7 500</span> GP</span></div>
     </div>
 
     <!-- Plateau -->
     <div id="board-container">
       <div id="board-3d-wrapper"></div>
 
-      <div id="board-minimap" title="Cliquer pour amener la caméra sur une case">
-        <canvas id="board-canvas"></canvas>
-        <!-- Sur téléphone : revenir sur le joueur après avoir déplacé la vue à la main -->
-        <button id="btn-recenter" class="hidden" aria-label="Recentrer la vue sur le joueur et reprendre le suivi">&#8982; Suivre</button>
+      <div id="players-panel">
+        <div class="panel-label">Joueurs</div>
+        <div id="players-list"></div>
       </div>
 
-      <div id="players-panel">
-        <div id="players-list"></div>
+      <div id="board-minimap" title="Cliquer pour amener la caméra sur une case">
+        <span class="panel-label minimap-label">Carte du plateau</span>
+        <canvas id="board-canvas"></canvas>
+        <!-- Revenir sur le joueur après avoir déplacé la vue à la main -->
+        <button id="btn-recenter" class="hidden" aria-label="Recentrer la vue sur le joueur et reprendre le suivi"><span data-icon="target"></span>Suivre</button>
       </div>
 
       <!-- Choix à faire sur le plateau (direction, case de destination) : ne masque rien -->
       <div id="choice-banner" class="hidden">
-        <div id="choice-text"></div>
+        <div class="banner-head">
+          <div id="choice-steps" class="steps-box" hidden><span id="choice-steps-n"></span><span class="label">pas</span></div>
+          <span id="choice-icon" class="title-chip" hidden></span>
+          <div class="banner-titles">
+            <div id="choice-text"></div>
+            <div id="choice-hint"></div>
+          </div>
+        </div>
         <div id="choice-buttons"></div>
       </div>
 
       <!-- Annonce d'un événement (main jouée, case capturée…) -->
       <div id="announce-banner" class="hidden">
-        <div id="announce-icon"></div>
-        <div>
-          <div id="announce-title"></div>
-          <div id="announce-text"></div>
+        <div class="banner-head">
+          <div id="announce-icon" class="title-chip big"></div>
+          <div class="banner-titles">
+            <div id="announce-who" class="label"></div>
+            <div id="announce-title"></div>
+            <div id="announce-text"></div>
+          </div>
         </div>
+        <div class="announce-gauge"><div id="announce-gauge-fill"></div></div>
       </div>
 
       <div id="dice-display" class="hidden"></div>
@@ -212,41 +299,41 @@
 
       <!-- Fenêtre de décision (achat, péage, main de cartes…) -->
       <div id="modal-overlay" class="overlay hidden">
-        <div class="overlay-content" id="modal-content"></div>
+        <div class="overlay-content sheet" id="modal-content"></div>
       </div>
     </div>
 
     <!-- Barre du bas : main du joueur et actions -->
     <div id="hud-bottom">
       <div id="player-hand">
-        <div class="hand-label"><span>Votre main</span><span id="hand-count"></span></div>
+        <div class="hand-label"><span class="label">Votre main</span><span id="hand-count"></span></div>
         <div id="hand-cards"></div>
       </div>
       <div id="action-panel">
         <div id="action-status"></div>
         <div class="action-row">
           <button id="btn-play-hand" class="action-btn hand-btn" disabled>
-            <span class="action-title">Jouer une main</span>
+            <span class="action-title"><span class="hand-ico" data-icon="hand"></span>Jouer une main</span>
             <span class="action-sub" id="hand-btn-sub"></span>
           </button>
           <button id="btn-roll" class="action-btn roll-btn" disabled>
-            <span class="action-ico" aria-hidden="true">🎲</span>
+            <span class="action-ico" data-icon="die" data-size="21"></span>
             <span class="action-title" id="roll-btn-title">Lancer le dé</span>
           </button>
         </div>
       </div>
     </div>
 
-    <div id="tile-tooltip" class="tile-tooltip hidden"></div>
+    <div id="tile-tooltip" class="tile-tooltip hidden" role="tooltip"></div>
 
     <!-- Confirmation de retour au menu -->
     <div id="quit-overlay" class="overlay centered hidden">
-      <div class="overlay-content">
-        <h3>Revenir au menu ?</h3>
+      <div class="overlay-content sheet" role="dialog" aria-labelledby="quit-title">
+        <div class="sheet-head"><span class="title-chip" style="--chip:var(--cc-zone-b)" data-icon="home" data-size="21"></span><h3 id="quit-title">Revenir au menu ?</h3></div>
         <p id="quit-note">La partie est sauvegardée au début de chaque tour : vous pourrez la reprendre depuis le menu.</p>
-        <div>
-          <button class="overlay-btn danger" id="btn-quit-confirm">Revenir au menu</button>
-          <button class="overlay-btn" id="btn-quit-cancel">Continuer la partie</button>
+        <div class="sheet-actions">
+          <button class="btn" id="btn-quit-confirm">Revenir au menu</button>
+          <button class="btn btn-gold" id="btn-quit-cancel">Continuer la partie</button>
         </div>
       </div>
     </div>
@@ -254,33 +341,52 @@
 
   <!-- Écran de fin -->
   <div id="victory-screen" class="screen">
-    <div class="victory-container">
-      <h1 class="victory-title">Victoire !</h1>
-      <div id="winner-name"></div>
-      <div id="winner-reason"></div>
-      <div id="final-scores"></div>
-      <p id="victory-online-note" hidden>L'hôte peut lancer une revanche : elle s'ouvrira ici.</p>
-      <button id="btn-rematch" class="menu-btn primary" hidden>Revanche avec les mêmes joueurs</button>
-      <button id="btn-victory-journal" class="menu-btn secondary">Télécharger le journal de la partie</button>
-      <button id="btn-back-to-menu" class="menu-btn">Retour au menu</button>
+    <div class="victory-scroll">
+      <div class="victory-container">
+        <div class="confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <h1 class="victory-title">Victoire !</h1>
+        <div class="winner-line"><span id="winner-swatch"></span><span id="winner-name"></span><span id="winner-tag" class="p-tag" hidden>IA</span></div>
+        <div id="winner-reason"></div>
+        <section class="plate victory-ranking">
+          <div class="label">Classement</div>
+          <div id="final-scores"></div>
+        </section>
+        <section class="plate victory-chart" id="fortune-block" hidden>
+          <div class="label">Fortune au fil des tours</div>
+          <div id="fortune-chart"></div>
+          <div id="fortune-legend"></div>
+        </section>
+        <p id="victory-online-note" class="note info" hidden>L'hôte peut lancer une revanche : elle s'ouvrira ici.</p>
+        <div class="victory-actions">
+          <button id="btn-rematch" class="btn btn-gold btn-block" hidden><span data-icon="again" data-size="21"></span>Revanche avec les mêmes joueurs</button>
+          <button id="btn-back-to-menu" class="btn btn-block"><span data-icon="home"></span>Retour au menu</button>
+          <button id="btn-victory-journal" class="menu-link"><span data-icon="dl"></span>Télécharger le journal de la partie</button>
+        </div>
+      </div>
     </div>
   </div>
 
   <!-- Éditeur de plateaux -->
   <div id="builder-screen" class="screen">
+    <header class="screen-bar builder-bar">
+      <button id="btn-back-builder" class="btn"><span data-icon="back"></span>Retour au menu</button>
+      <h2>Éditeur de plateaux</h2>
+    </header>
     <div class="builder-layout">
-      <div class="builder-sidebar">
-        <h2>Éditeur</h2>
-
+      <aside class="builder-sidebar">
         <div class="builder-field">
-          <label for="builder-element">Élément :</label>
-          <select id="builder-element">
+          <span class="label">Élément à poser</span>
+          <div class="builder-current">
+            <div id="builder-preview" class="builder-preview"></div>
+            <div><b id="builder-current-name">Vide</b><small id="builder-current-note">Efface la case touchée.</small></div>
+          </div>
+          <select id="builder-element" class="sr-select" aria-label="Élément à poser">
             <option selected value="empty">Vide</option>
             <optgroup label="Checkpoints">
-              <option value="blueCheckpoint">Checkpoint bleu</option>
-              <option value="greenCheckpoint">Checkpoint vert</option>
               <option value="redCheckpoint">Checkpoint rouge</option>
+              <option value="blueCheckpoint">Checkpoint bleu</option>
               <option value="yellowCheckpoint">Checkpoint jaune</option>
+              <option value="greenCheckpoint">Checkpoint vert</option>
             </optgroup>
             <optgroup label="Piste de dégâts">
               <option value="dice">Prize Cube (départ)</option>
@@ -296,12 +402,12 @@
             <option value="specialPanel">Événement</option>
             <option value="startPanel">Départ</option>
           </select>
-          <div id="builder-preview" class="builder-preview"></div>
+          <div id="builder-palette" class="builder-palette"></div>
         </div>
 
         <div class="builder-field">
-          <label for="builder-zone">Zone (cases commande) :</label>
-          <select id="builder-zone">
+          <span class="label" id="builder-zone-label">Zone des cases commande</span>
+          <select id="builder-zone" class="sr-select" aria-labelledby="builder-zone-label">
             <option value="">Aucune</option>
             <option value="A">Zone A</option>
             <option value="B">Zone B</option>
@@ -310,90 +416,121 @@
             <option value="E">Zone E</option>
             <option value="F">Zone F</option>
           </select>
+          <div id="builder-zones" class="builder-zones"></div>
         </div>
 
         <div class="builder-field">
-          <label for="builder-grid-size">Taille :</label>
-          <input id="builder-grid-size" type="number" min="3" max="30" value="10">
-        </div>
-
-        <div class="builder-field builder-buttons">
-          <button id="builder-save" class="menu-btn small">Sauvegarder</button>
-          <button id="builder-reset" class="menu-btn small secondary">Réinitialiser</button>
-          <button id="builder-validate" class="menu-btn small">Valider</button>
-        </div>
-
-        <div class="builder-field">
-          <label for="builder-boards-list">Plateaux :</label>
-          <select id="builder-boards-list"></select>
-          <div class="builder-buttons">
-            <button id="builder-load" class="menu-btn small" disabled>Charger</button>
-            <button id="builder-delete" class="menu-btn small secondary" disabled>Supprimer</button>
+          <label class="label" for="builder-grid-size">Taille de la grille</label>
+          <div class="stepper">
+            <button id="builder-size-minus" class="icon-btn" aria-label="Réduire la grille"><span data-icon="minus"></span></button>
+            <input id="builder-grid-size" class="input" type="number" min="3" max="30" value="10">
+            <button id="builder-size-plus" class="icon-btn" aria-label="Agrandir la grille"><span data-icon="plus"></span></button>
           </div>
         </div>
-
-        <div class="builder-field">
-          <label for="builder-gen-size">Génération automatique :</label>
-          <select id="builder-gen-size"></select>
-          <div class="builder-buttons">
-            <button id="builder-generate" class="menu-btn small">Générer un plateau</button>
-          </div>
-        </div>
-
-        <div class="builder-field">
-          <span class="builder-label">Décaler :</span>
-          <div class="builder-shift-grid">
-            <span></span><button id="builder-shift-up" class="shift-btn" title="Décaler vers le haut">&#9650;</button><span></span>
-            <button id="builder-shift-left" class="shift-btn" title="Décaler vers la gauche">&#9664;</button><span></span><button id="builder-shift-right" class="shift-btn" title="Décaler vers la droite">&#9654;</button>
-            <span></span><button id="builder-shift-down" class="shift-btn" title="Décaler vers le bas">&#9660;</button><span></span>
-          </div>
-        </div>
-
-        <div id="builder-status" class="builder-status"></div>
-
-        <button id="btn-back-builder" class="menu-btn secondary">Retour au menu</button>
-      </div>
+      </aside>
 
       <div class="builder-grid-area">
         <div id="builder-grid" class="builder-grid"></div>
       </div>
+
+      <aside class="builder-sidebar right">
+        <div class="builder-buttons">
+          <button id="builder-save" class="btn btn-gold btn-block"><span data-icon="save" data-size="21"></span>Sauvegarder</button>
+          <div class="builder-row">
+            <button id="builder-reset" class="btn"><span data-icon="again"></span>Réinitialiser</button>
+            <button id="builder-validate" class="btn"><span data-icon="check"></span>Valider</button>
+          </div>
+        </div>
+
+        <div class="builder-field">
+          <label class="label" for="builder-boards-list">Mes plateaux</label>
+          <div class="select-wrap"><select id="builder-boards-list" class="input"></select><span class="select-caret" data-icon="caret"></span></div>
+          <div class="builder-row">
+            <button id="builder-load" class="btn" disabled><span data-icon="enter"></span>Charger</button>
+            <button id="builder-delete" class="btn" disabled><span data-icon="trash"></span>Supprimer</button>
+          </div>
+        </div>
+
+        <div class="builder-field">
+          <span class="label" id="builder-gen-label">Génération automatique</span>
+          <select id="builder-gen-size" class="sr-select" aria-labelledby="builder-gen-label"></select>
+          <div class="segmented" data-select="builder-gen-size" aria-labelledby="builder-gen-label"></div>
+          <button id="builder-generate" class="btn btn-block"><span data-icon="star"></span>Générer un plateau</button>
+        </div>
+
+        <div class="builder-field">
+          <span class="label">Décaler le plateau</span>
+          <div class="builder-shift-grid">
+            <span></span><button id="builder-shift-up" class="icon-btn" title="Décaler vers le haut" aria-label="Décaler vers le haut"><span data-icon="up"></span></button><span></span>
+            <button id="builder-shift-left" class="icon-btn" title="Décaler vers la gauche" aria-label="Décaler vers la gauche"><span data-icon="left"></span></button><span></span><button id="builder-shift-right" class="icon-btn" title="Décaler vers la droite" aria-label="Décaler vers la droite"><span data-icon="right"></span></button>
+            <span></span><button id="builder-shift-down" class="icon-btn" title="Décaler vers le bas" aria-label="Décaler vers le bas"><span data-icon="down"></span></button><span></span>
+          </div>
+        </div>
+
+        <div class="builder-field">
+          <span class="label">Messages</span>
+          <div id="builder-status" class="builder-status"></div>
+        </div>
+      </aside>
     </div>
   </div>
 
   <!-- Règles -->
-  <div id="rules-screen" class="screen">
-    <div class="rules-container">
-      <h2>Règles du Command Board</h2>
-      <div class="rules-text">
-        <h3>Objectif</h3>
-        <p>Atteignez l'objectif de fortune (GP en poche + valeur de vos cases), puis passez ou arrêtez-vous sur la case Départ pour gagner !</p>
-        <h3>Tour de jeu</h3>
-        <p>1. Jouez une main de cartes si vous le souhaitez : une combinaison de cartes pour un effet spécial.</p>
-        <p>2. Lancez le dé et déplacez-vous. Aux intersections, choisissez la flèche de votre choix.</p>
-        <p>3. Résolvez la case d'arrivée.</p>
-        <h3>Mains de cartes</h3>
-        <p><strong>Stun (1 Attaque) :</strong> un adversaire passe son prochain tour.</p>
-        <p><strong>Double Dé (1 Magie) :</strong> lance 2 dés (2 à 12 cases).</p>
-        <p><strong>Protecteur GP (1 Divers) :</strong> bloque la prochaine perte de GP.</p>
-        <p><strong>Navigateur (2 Attaque) :</strong> toutes les directions sont permises ce tour, demi-tour compris.</p>
-        <p><strong>Triple Dé (2 Magie) :</strong> lance 3 dés (3 à 18 cases).</p>
-        <p><strong>Confusion (2 Divers) :</strong> les adversaires partent au hasard aux intersections pendant 3 tours.</p>
-        <p><strong>Double Péage (3 Attaque) :</strong> vos péages sont doublés pendant 5 tours.</p>
-        <p><strong>Aimant GP (1 Attaque + 1 Magie + 1 Divers) :</strong> rapporte des GP pour chaque case adverse.</p>
-        <p><strong>Fortune du Joker (1 Joker) :</strong> un effet au hasard, ou la capture d'une case libre.</p>
-        <p><strong>Chance Dorée (3 Joker) :</strong> un effet puissant au hasard, ou la capture d'une zone entière !</p>
-        <h3>Cases</h3>
-        <p><strong>Départ :</strong> bonus de GP. Après les 4 checkpoints, bonus de tour et main complétée.</p>
-        <p><strong>Commande :</strong> achetez-la en y posant une carte. Son prix et sa valeur dépendent de la carte posée. Les cases sont groupées en zones.</p>
-        <p><strong>Checkpoint :</strong> +300 GP et +1 carte. Les 4 sont à activer pour le bonus de tour.</p>
-        <p><strong>Bonus :</strong> une case qui porte déjà une carte. Achetez-la sans dépenser de carte de votre main : elle devient la vôtre, comme une case commande.</p>
-        <p><strong>Booster :</strong> le pourcentage monte à chaque passage et se déclenche quand on s'y arrête.</p>
-        <h3>Zones et monopoles</h3>
-        <p>Posséder plusieurs cases d'une même zone augmente leur valeur.</p>
-        <p>Posséder TOUTE une zone donne un bonus d'exclusivité massif !</p>
+  <div id="rules-screen" class="screen form-screen">
+    <header class="screen-bar">
+      <button id="btn-rules-head-back" class="icon-btn" aria-label="Retour au menu"><span data-icon="back" data-size="21"></span></button>
+      <h2>Règles</h2>
+    </header>
+    <div class="form-scroll">
+      <div class="form-body rules-text">
+        <section class="plate">
+          <h3><span class="title-chip" style="--chip:var(--cc-type-joker)" data-icon="flag"></span>Objectif</h3>
+          <p>Atteignez l'objectif de fortune (GP en poche + valeur de vos cases), puis passez ou arrêtez-vous sur la case Départ pour gagner !</p>
+        </section>
+        <section class="plate">
+          <h3><span class="title-chip" style="--chip:var(--cc-zone-c)" data-icon="die"></span>Tour de jeu</h3>
+          <ol class="rules-steps">
+            <li>Jouez une main de cartes si vous le souhaitez : une combinaison de cartes pour un effet spécial.</li>
+            <li>Lancez le dé et déplacez-vous. Aux intersections, choisissez la flèche de votre choix.</li>
+            <li>Résolvez la case d'arrivée.</li>
+          </ol>
+        </section>
+        <section class="plate">
+          <h3><span class="title-chip" style="--chip:var(--cc-icone-main)" data-icon="hand"></span>Mains de cartes</h3>
+          <div class="rules-hands">
+            <div class="rules-hand"><span class="req"><span class="type-chip attack" data-icon="sword" data-size="7"></span></span><p><strong>Stun</strong> un adversaire passe son prochain tour.</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip magic" data-icon="magic" data-size="7"></span></span><p><strong>Double Dé</strong> lance 2 dés (2 à 12 cases).</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip misc" data-icon="star" data-size="7"></span></span><p><strong>Protecteur GP</strong> bloque la prochaine perte de GP.</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip attack" data-icon="sword" data-size="7"></span><span class="type-chip attack" data-icon="sword" data-size="7"></span></span><p><strong>Navigateur</strong> toutes les directions sont permises ce tour, demi-tour compris.</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip magic" data-icon="magic" data-size="7"></span><span class="type-chip magic" data-icon="magic" data-size="7"></span></span><p><strong>Triple Dé</strong> lance 3 dés (3 à 18 cases).</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip misc" data-icon="star" data-size="7"></span><span class="type-chip misc" data-icon="star" data-size="7"></span></span><p><strong>Confusion</strong> les adversaires partent au hasard aux intersections pendant 3 tours.</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip attack" data-icon="sword" data-size="7"></span><span class="type-chip attack" data-icon="sword" data-size="7"></span><span class="type-chip attack" data-icon="sword" data-size="7"></span></span><p><strong>Double Péage</strong> vos péages sont doublés pendant 5 tours.</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip attack" data-icon="sword" data-size="7"></span><span class="type-chip magic" data-icon="magic" data-size="7"></span><span class="type-chip misc" data-icon="star" data-size="7"></span></span><p><strong>Aimant GP</strong> rapporte des GP pour chaque case adverse.</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip joker" data-icon="crown" data-size="7"></span></span><p><strong>Fortune du Joker</strong> un effet au hasard, ou la capture d'une case libre.</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip joker" data-icon="crown" data-size="7"></span><span class="type-chip joker" data-icon="crown" data-size="7"></span><span class="type-chip joker" data-icon="crown" data-size="7"></span></span><p><strong>Chance Dorée</strong> un effet puissant au hasard, ou la capture d'une zone entière !</p></div>
+          </div>
+          <p class="hint rules-legend"><span class="type-chip attack" data-icon="sword" data-size="7"></span>Attaque <span class="type-chip magic" data-icon="magic" data-size="7"></span>Magie <span class="type-chip misc" data-icon="star" data-size="7"></span>Divers <span class="type-chip joker" data-icon="crown" data-size="7"></span>Joker</p>
+        </section>
+        <section class="plate">
+          <h3><span class="title-chip" style="--chip:var(--cc-zone-e)" data-icon="tile"></span>Cases</h3>
+          <dl class="rules-defs">
+            <dt><span data-icon="arrow"></span>Départ</dt><dd>Bonus de GP. Après les 4 checkpoints, bonus de tour et main complétée.</dd>
+            <dt><span data-icon="tile"></span>Commande</dt><dd>Achetez-la en y posant une carte. Son prix et sa valeur dépendent de la carte posée. Les cases sont groupées en zones.</dd>
+            <dt><span data-icon="flag"></span>Checkpoint</dt><dd>+300 GP et +1 carte. Les 4 sont à activer pour le bonus de tour.</dd>
+            <dt><span data-icon="gem"></span>Bonus</dt><dd>Une case qui porte déjà une carte. Achetez-la sans dépenser de carte de votre main : elle devient la vôtre, comme une case commande.</dd>
+            <dt><span data-icon="boost"></span>Booster</dt><dd>Le pourcentage monte à chaque passage et se déclenche quand on s'y arrête.</dd>
+          </dl>
+        </section>
+        <section class="plate">
+          <h3><span class="title-chip" style="--chip:var(--cc-zone-a)" data-icon="grid"></span>Zones et monopoles</h3>
+          <p>Posséder plusieurs cases d'une même zone augmente leur valeur.</p>
+          <p>Posséder <strong>toute</strong> une zone donne un bonus d'exclusivité massif !</p>
+        </section>
       </div>
-      <button id="btn-back-rules" class="menu-btn">Retour</button>
     </div>
+    <footer class="screen-foot">
+      <button id="btn-back-rules" class="btn btn-gold">Retour</button>
+    </footer>
   </div>
 
   <script type="module" src="js/main.js"></script>

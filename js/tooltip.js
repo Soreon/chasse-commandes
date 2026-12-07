@@ -9,57 +9,60 @@ export function escapeHtml(text) {
   }[ch]));
 }
 
-// Contenu HTML de l'infobulle d'une case
+// Milliers séparés par une espace insécable ordinaire : la police pixel n'a pas l'espace fine
+const gp = n => `${n.toLocaleString('fr-FR').replace(/ /g, ' ')} GP`;
+const playerName = p => `<span class="tt-swatch" style="--pc:${p.color}"></span>${escapeHtml(p.name)}`;
+
+// Contenu HTML de l'infobulle d'une case : bandeau (numéro, type, zone), puis ses chiffres
 export function tileTooltipHTML(game, tileId) {
   const tile = game.tiles[tileId];
   if (!tile) return null;
 
-  const lines = [`<div class="tt-title">${TILE_TYPE_NAMES[tile.type] || tile.type} n° ${tile.id}</div>`];
+  const zoneDef = tile.zone ? game.boardData.zones?.find(z => z.id === tile.zone) : null;
+  const head = `<div class="tt-head${zoneDef?.color ? '' : ' plain'}"${zoneDef?.color ? ` style="--zc:${zoneDef.color}"` : ''}>
+    <span class="tt-title">Case ${tile.id} · ${TILE_TYPE_NAMES[tile.type] || tile.type}</span>
+    ${tile.zone ? `<span class="tt-zone">${escapeHtml(zoneDef?.name || tile.zone)}</span>` : ''}
+  </div>`;
 
-  if (tile.zone) {
-    const zoneDef = game.boardData.zones?.find(z => z.id === tile.zone);
-    lines.push(`<div class="tt-zone">Zone : ${escapeHtml(zoneDef?.name || tile.zone)}</div>`);
-  }
+  const rows = [];
+  const row = (key, value, cls = '') => rows.push(`<span class="k">${key}</span><span class="v ${cls}">${value}</span>`);
+  const note = text => rows.push(`<span class="tt-note">${text}</span>`);
 
   if (tile.type === TileType.NORMAL || tile.type === TileType.BONUS) {
     if (tile.owner !== null) {
       const owner = game.players[tile.owner];
       const doubled = owner.doubleTollTurns > 0;
-      lines.push(`<div class="tt-owner">Propriétaire : <span style="color:${owner.color}">${escapeHtml(owner.name)}</span></div>`);
-      lines.push(`<div class="tt-level">Niveau ${tile.level} — valeur ${tile.currentValue.toLocaleString('fr-FR')} GP</div>`);
-      lines.push(`<div class="tt-toll">Péage : ${(tile.tollValue * (doubled ? 2 : 1)).toLocaleString('fr-FR')} GP${doubled ? ' (doublé)' : ''}</div>`);
-      if (tile.cardPlaced) lines.push(`<div class="tt-zone">Carte : ${escapeHtml(tile.cardPlaced.name)} (${tile.cardPlaced.value})</div>`);
-      if (tile.level < RULES.maxLevel) {
-        lines.push(`<div class="tt-zone">Amélioration : ${getUpgradeCost(tile).toLocaleString('fr-FR')} GP</div>`);
-      }
+      row('Propriétaire', playerName(owner));
+      row('Niveau', `${tile.level} / ${RULES.maxLevel}`, 'num');
+      row('Valeur', gp(tile.currentValue), 'num');
+      row('Péage', `${gp(tile.tollValue * (doubled ? 2 : 1))}${doubled ? ' ×2' : ''}`, 'num hl');
+      if (tile.cardPlaced) row('Carte posée', `${escapeHtml(tile.cardPlaced.name)} (${tile.cardPlaced.value})`);
+      if (tile.level < RULES.maxLevel) row('Amélioration', gp(getUpgradeCost(tile)), 'num');
     } else if (tile.type === TileType.BONUS) {
       const card = tile.presetCard;
-      lines.push(`<div class="tt-value">Libre — coût : ${getBuyCost(tile, card).toLocaleString('fr-FR')} GP</div>`);
-      lines.push(`<div class="tt-zone">Carte déjà posée : ${escapeHtml(card.name)} (${card.value}). Aucune carte à dépenser.</div>`);
+      row('Propriétaire', 'Libre', 'good');
+      row('Prix', gp(getBuyCost(tile, card)), 'num hl');
+      row('Carte posée', `${escapeHtml(card.name)} (${card.value})`);
+      note('Aucune carte à dépenser pour l\'acheter.');
     } else {
-      const cost = RULES.buyCostIncludesCard
-        ? `${tile.baseValue} GP + ${RULES.cardValueGP} GP par point de la carte posée`
-        : `${tile.baseValue} GP`;
-      lines.push(`<div class="tt-value">Libre — coût : ${cost}</div>`);
+      row('Propriétaire', 'Libre', 'good');
+      row('Prix', RULES.buyCostIncludesCard ? `${gp(tile.baseValue)} + carte` : gp(tile.baseValue), 'num hl');
+      if (RULES.buyCostIncludesCard) note(`Plus ${RULES.cardValueGP} GP par point de la carte posée.`);
     }
   }
 
   for (const cube of game.prizeCubes.filter(c => c.tileId === tile.id)) {
-    const rider = cube.riderId !== null ? ` — chevauché par ${escapeHtml(game.players[cube.riderId].name)}` : '';
-    lines.push(`<div class="tt-cube">Prize Cube : ${cube.accumulatedGP} GP, ${cube.counter} pas restant${cube.counter > 1 ? 's' : ''}${rider}</div>`);
+    row('Prize Cube', gp(cube.accumulatedGP), 'num hl');
+    row('Pas restants', String(cube.counter), 'num');
+    if (cube.riderId !== null) row('Chevauché par', playerName(game.players[cube.riderId]));
   }
 
-  if (game.honeyPots.some(p => p.tileId === tile.id)) {
-    lines.push('<div class="tt-cube">Pot de miel à ramasser</div>');
-  }
+  if (game.honeyPots.some(p => p.tileId === tile.id)) note('Pot de miel à ramasser.');
 
   const here = game.players.filter(p => !p.eliminated && p.position === tile.id);
-  if (here.length > 0) {
-    const names = here.map(p => `<span style="color:${p.color}">${escapeHtml(p.name)}</span>`).join(', ');
-    lines.push(`<div class="tt-owner">Ici : ${names}</div>`);
-  }
+  if (here.length > 0) row('Ici', here.map(playerName).join(' '));
 
-  return lines.join('');
+  return head + (rows.length ? `<div class="tt-rows">${rows.join('')}</div>` : '');
 }
 
 // Place l'infobulle près du pointeur sans sortir de l'écran. Au doigt (`touch`), elle se met
