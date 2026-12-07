@@ -10,6 +10,8 @@ import { PLAYER_COLORS, AI_NAMES } from './engine/player.js';
 import { GameController, hasSavedGame, loadSavedGame, clearSavedGame, onlineGame } from './controller.js';
 import { createOnlineSession } from './online/session.js';
 import { broadcastHost, broadcastClient } from './online/broadcast.js';
+import { openRoom, joinRoom, inviteLink, codeFromHash, normalizeCode, failureMessage } from './online/peer.js';
+import { MAX_PLAYERS } from './online/referee.js';
 import { newToken } from './online/client.js';
 import { engineFingerprint } from './online/sync.js';
 import { Renderer } from './renderer.js';
@@ -77,8 +79,7 @@ function showMenu() {
   showScreen('main-menu');
 }
 
-function populateBoardSelect() {
-  const select = $('board-select');
+function populateBoardSelect(select = $('board-select')) {
   const previous = select.value;
   select.innerHTML = '';
 
@@ -112,6 +113,10 @@ $('btn-start').addEventListener('click', () => {
   populateBoardSelect();
   $('setup-error').hidden = true;
   showScreen('setup-screen');
+});
+$('btn-online').addEventListener('click', () => {
+  enterFullscreenOnPhone();
+  showOnlineScreen();
 });
 $('btn-rules').addEventListener('click', () => showScreen('rules-screen'));
 $('btn-builder').addEventListener('click', () => {
@@ -275,7 +280,7 @@ function endSession() {
   if (ended.cancelAsk) ended.cancelAsk();
   if (ended.pick) ended.pick.finish(null);
   session = null;
-  keepScreenAwake(false);
+  if (!onlinePlay) keepScreenAwake(false); // au salon (revanche), l'écran reste allumé
   ended.log.ui('fin de session', { over: ended.game.over, turn: ended.game.turnNumber });
   ended.log.dispose();
   ended.renderer2d.dispose();
@@ -425,7 +430,9 @@ document.addEventListener('fullscreenchange', () => {
 });
 
 // Pendant une partie, l'écran ne se met pas en veille (les tours des adversaires se regardent
-// sans toucher l'écran). Le verrou tombe quand la page passe à l'arrière-plan : on le reprend.
+// sans toucher l'écran). En ligne, dès le salon : un téléphone en veille perd sa connexion, et
+// chez l'hôte, la partie de tout le monde. Le verrou tombe quand la page passe à l'arrière-plan :
+// on le reprend.
 let wakeLock = null;
 async function keepScreenAwake(on) {
   try {
@@ -433,7 +440,7 @@ async function keepScreenAwake(on) {
       const lock = await navigator.wakeLock.request('screen');
       lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
       wakeLock = lock;
-      if (!session) keepScreenAwake(false); // partie quittée pendant la demande
+      if (!session && !onlinePlay) keepScreenAwake(false); // partie quittée pendant la demande
     } else if (!on && wakeLock) {
       const lock = wakeLock;
       wakeLock = null;
@@ -450,7 +457,7 @@ document.addEventListener('visibilitychange', () => {
     hiddenSince = Date.now();
     return;
   }
-  if (session) keepScreenAwake(true);
+  if (session || onlinePlay) keepScreenAwake(true);
   if (session?.online && hiddenSince !== null && Date.now() - hiddenSince > CATCH_UP_AFTER_MS) {
     session.controller.requestCatchUp();
   }
@@ -1310,11 +1317,16 @@ const ui = {
 };
 
 // === Partie en ligne ===
-// Le menu (salon, code à partager) viendra avec le transport réseau. En attendant, une partie se
-// joue entre deux onglets de ce navigateur, depuis la console (voir enLigneDev plus bas).
+// Écran « Jouer en ligne » : créer un salon (on en devient l'hôte) ou en rejoindre un avec son code
+// ou un lien d'invitation, puis la partie. Par le réseau (PeerJS, js/online/peer.js), ou, en local,
+// entre deux onglets de ce navigateur (voir enLigneDev plus bas).
+// Une page rechargée revient d'elle-même dans son salon, et l'hôte reprend sa partie.
 
 const TOKEN_KEY = 'chasseCommandes.jeton';
 const REFEREE_KEY = 'chasseCommandes.arbitre';
+const ROOM_KEY = 'chasseCommandes.salon';    // salon de cet onglet : { role, code, name, local }
+const LOCAL_CHANNEL = 'chasse-commandes-essai';
+const RESUME_WAIT_MS = 30000;                // hôte qui recharge : le courtier peut tenir son code un moment
 
 // Identité de cet onglet : elle survit au rechargement de la page (sessionStorage), ce qui permet
 // de retrouver sa place ; deux onglets ont chacun la leur
@@ -1347,6 +1359,22 @@ function storedReferee() {
   }
 }
 
+// Salon où se trouve cet onglet, pour y revenir si la page est rechargée
+function storeRoom(room) {
+  try {
+    if (room) sessionStorage.setItem(ROOM_KEY, JSON.stringify(room));
+    else sessionStorage.removeItem(ROOM_KEY);
+  } catch { /* stockage indisponible : pas de retour automatique */ }
+}
+
+function storedRoom() {
+  try {
+    return JSON.parse(sessionStorage.getItem(ROOM_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
 // Empreinte du moteur, calculée une fois (une courte partie entre IA : ~0,1 s) sur un plateau
 // que tout le monde a
 let fingerprint = null;
@@ -1358,40 +1386,72 @@ function deviceFingerprint() {
   return fingerprint;
 }
 
+// État de la connexion : bandeau sur le plateau en partie, message de l'écran de salon sinon
 function setOnlineStatus(text) {
   $('online-status').textContent = text || '';
   $('online-status').classList.toggle('hidden', !text);
+  if (!session) setOnlineMessage(text, 'info');
 }
 
-// role 'host' : remote = transport des postes distants ; role 'guest' : connect = () => transport
-function openOnline({ role, name, remote = null, connect = null, restore = null }) {
+function setOnlineMessage(text, kind = 'info') {
+  const el = $('online-message');
+  el.textContent = text || '';
+  el.className = `online-message ${kind}`;
+  el.hidden = !text;
+}
+
+// role 'host' : remote = transport des postes distants ; role 'guest' : connect = () => transport.
+// code : celui du salon (null en local, entre deux onglets). keepTrying : voir session.js.
+function openOnline({ role, name, code = null, local = false, remote = null, connect = null, restore = null, keepTrying = false }) {
   leaveOnline();
-  const play = { role, session: null, seats: [], lobby: null, refusal: null };
+  const play = { role, name, code, local, session: null, seats: [], lobby: null, refusal: null };
   const current = () => onlinePlay === play;
   play.session = createOnlineSession({
-    role, remote, connect, name, restore,
+    role, remote, connect, name, restore, keepTrying,
     token: deviceToken(),
     fingerprint: deviceFingerprint(),
     onSnapshot: state => storeReferee(state),
     on: {
-      lobby: (lobby) => { if (current()) play.lobby = lobby; },
+      lobby: (lobby) => {
+        if (!current()) return;
+        play.lobby = lobby;
+        renderOnline();
+      },
       start: (info) => { if (current()) onlineStarted(play, info); },
       seats: (seats) => { if (current()) onlineSeats(play, seats); },
       refused: (reason, n) => {
         if (!current()) return;
-        if (n === undefined) play.refusal = reason;
-        showNotif('⛔', reason, 'negative');
+        if (n !== undefined) {
+          showNotif('⛔', reason, 'negative');
+          return;
+        }
+        play.refusal = reason;
+        onlineEnded(reason);
       },
-      hostSilent: (silent) => { if (current()) setOnlineStatus(silent ? 'L\'hôte ne répond plus…' : ''); },
-      hostLeft: () => { if (current()) setOnlineStatus('Connexion avec l\'hôte perdue : nouvelle tentative…'); },
+      failed: (reason) => { if (current()) onlineEnded(failureMessage(reason)); },
+      hostSilent: (silent) => {
+        if (current() && play.lobby) setOnlineStatus(silent ? 'L\'hôte ne répond plus…' : '');
+      },
+      hostLeft: (reason) => {
+        if (!current()) return;
+        setOnlineStatus(reason === 'peer-unavailable'
+          ? 'Salon introuvable pour l\'instant (l\'hôte recharge peut-être sa page) : nouvelle tentative…'
+          : 'Connexion avec l\'hôte perdue : nouvelle tentative…');
+      },
       reconnected: () => { if (current()) setOnlineStatus(''); },
-      closed: () => { if (current()) onlineClosed(); },
+      closed: () => {
+        if (current()) onlineEnded(session ? 'L\'hôte a arrêté la partie.' : 'L\'hôte a fermé le salon.');
+      },
       mismatch: () => { if (current() && session?.online) session.controller.requestRebuild('écart'); },
       playerMismatch: (playerId, turn) => session?.log.ui('écart chez un joueur', { playerId, turn }),
       error: (message) => { if (current()) setOnlineStatus(message); },
     },
   });
   onlinePlay = play;
+  storeRoom({ role, code, name, local });
+  if (role === 'host') play.session.referee.setInfo(lobbySettings());
+  keepScreenAwake(true);
+  renderOnline();
   return play;
 }
 
@@ -1402,20 +1462,28 @@ function leaveOnline() {
   onlinePlay = null;
   play.session.leave();
   if (play.role === 'host') storeReferee(null);
+  storeRoom(null);
   setOnlineStatus('');
+  if (!session) keepScreenAwake(false);
 }
 
-// L'hôte a arrêté la partie (invité) : on fige le plateau et on propose de revenir au menu
-function onlineClosed() {
+// La partie en ligne s'arrête sans qu'on l'ait quittée : l'hôte l'a arrêtée, une place est
+// refusée, la connexion a échoué. Au salon, on revient à l'entrée avec la raison ; en partie, on
+// fige le plateau et on propose de revenir au menu.
+function onlineEnded(text) {
+  const play = onlinePlay;
   onlinePlay = null;
+  play?.session.close();
+  storeRoom(null);
   setOnlineStatus('');
-  const text = 'L\'hôte a arrêté la partie.';
   if (!session) {
-    // Encore au salon : pour l'instant, il n'a pas d'écran à lui
-    showNotif('⛔', text, 'negative');
+    keepScreenAwake(false);
+    renderOnline();
+    setOnlineMessage(text, 'error');
+    if (!$('online-screen').classList.contains('active')) showOnlineScreen();
     return;
   }
-  session.log.ui('partie arrêtée par l\'hôte');
+  session.log.ui('partie en ligne arrêtée', { text });
   if ($('victory-screen').classList.contains('active')) {
     $('victory-online-note').textContent = text;
     $('victory-online-note').hidden = false;
@@ -1493,19 +1561,267 @@ function startOnlineGame({ plateau, objectif = 7500, ia = 0 } = {}) {
   });
 }
 
-// Essai entre deux onglets, en local seulement. Dans la console :
+// === Écran « Jouer en ligne » ===
+
+let openingAttempt = 0; // numéro de l'ouverture de salon en cours : « Retour » l'annule en l'augmentant
+
+function showOnlineScreen({ code = '' } = {}) {
+  $('online-name').value = $('online-name').value || settings.onlineName || '';
+  if (code) $('online-code').value = code;
+  populateBoardSelect($('online-board'));
+  if (!onlinePlay) setOnlineMessage('');
+  renderOnline();
+  showScreen('online-screen');
+}
+
+// Réglages choisis par l'hôte, tels que les invités les voient dans le salon
+function lobbySettings() {
+  const board = $('online-board');
+  return {
+    plateau: board.selectedOptions[0]?.textContent || board.value,
+    objectif: Number($('online-goal').value),
+    ia: Number($('online-ai').value) || 0,
+  };
+}
+
+function renderOnline() {
+  const play = onlinePlay;
+  $('online-entry').hidden = !!play;
+  $('online-lobby').hidden = !play;
+  $('btn-online-back').textContent = play ? 'Quitter le salon' : 'Retour';
+  if (!play) return;
+
+  const host = play.role === 'host';
+  const lobby = play.lobby;
+  $('room-code').textContent = play.local ? 'ESSAI' : play.code;
+  $('btn-invite').hidden = play.local;
+
+  const list = $('lobby-players');
+  list.innerHTML = '';
+  if (!lobby) {
+    list.innerHTML = '<li class="empty">Connexion au salon…</li>';
+  } else {
+    lobby.players.forEach((p, i) => {
+      const li = document.createElement('li');
+      li.style.setProperty('--pc', PLAYER_COLORS[i % PLAYER_COLORS.length]);
+      const note = !p.versionOk ? 'version différente' : !p.connected ? 'déconnecté' : p.silent ? 'ne répond plus' : '';
+      li.innerHTML = `<span class="lp-name"></span>${i === lobby.you ? '<span class="p-tag you">vous</span>' : ''}`
+        + (note ? `<span class="lp-note">${note}</span>` : '');
+      li.querySelector('.lp-name').textContent = p.name;
+      list.appendChild(li);
+    });
+  }
+
+  $('lobby-settings').hidden = !host;
+  $('btn-online-start').hidden = !host;
+  if (host) {
+    // Pas plus de joueurs IA que de places libres
+    const humans = lobby ? lobby.players.filter(p => p.connected).length : 1;
+    const max = Math.max(0, MAX_PLAYERS - humans);
+    const select = $('online-ai');
+    const wanted = Math.min(Number(select.value) || 0, max);
+    select.innerHTML = '';
+    for (let n = 0; n <= max; n++) select.add(new Option(String(n), String(n)));
+    select.value = String(wanted);
+    const problem = play.session.referee.startProblem({ aiPlayers: AI_NAMES.slice(0, wanted) });
+    $('btn-online-start').disabled = !!problem;
+    $('lobby-info').textContent = problem || 'Tout le monde est là ? Lancez la partie.';
+  } else {
+    const info = lobby?.info;
+    $('lobby-info').textContent = info
+      ? `${info.plateau} · objectif ${gp(info.objectif)} GP · ${info.ia} joueur${info.ia > 1 ? 's' : ''} IA. En attente du lancement par l'hôte…`
+      : (lobby ? 'En attente du lancement par l\'hôte…' : '');
+  }
+  if (lobby && lobby.players[lobby.you]?.versionOk === false) {
+    setOnlineMessage('Votre version du jeu diffère de celle de l\'hôte : rechargez la page. Juste après une'
+      + ' mise à jour du jeu, il peut falloir attendre quelques minutes.', 'error');
+  }
+}
+
+// Le nom du joueur (retenu pour la prochaine fois), ou null avec un message s'il manque
+function onlineName() {
+  const name = $('online-name').value.trim();
+  if (!name) {
+    setOnlineMessage('Choisissez d\'abord votre nom.', 'error');
+    $('online-name').focus();
+    return null;
+  }
+  settings.onlineName = name;
+  saveSettings();
+  return name;
+}
+
+function onlineUnavailable() {
+  return Object.keys(boardsData).length === 0 ? 'Les plateaux n\'ont pas pu être chargés : rechargez la page.' : null;
+}
+
+function setOnlineBusy(busy) {
+  $('btn-host').disabled = busy;
+  $('btn-join').disabled = busy;
+}
+
+// Ouvre le salon de l'hôte auprès du courtier, puis la partie en ligne. `code` : reprendre ce code.
+async function hostRoom(name, { code = null, restore = null } = {}) {
+  const attempt = ++openingAttempt;
+  setOnlineBusy(true);
+  setOnlineMessage(code ? 'Réouverture du salon…' : 'Ouverture du salon…', 'info');
+  try {
+    const room = await openRoom(code ? { code, waitForCode: RESUME_WAIT_MS } : {});
+    if (attempt !== openingAttempt) {
+      room.transport.close();
+      return;
+    }
+    setOnlineMessage('');
+    openOnline({ role: 'host', name, code: room.code, remote: room.transport, restore });
+  } catch (error) {
+    if (attempt !== openingAttempt) return;
+    if (code) {
+      storeRoom(null);
+      storeReferee(null);
+    }
+    setOnlineMessage(error.message || failureMessage(), 'error');
+  } finally {
+    if (attempt === openingAttempt) setOnlineBusy(false);
+  }
+}
+
+$('btn-host').addEventListener('click', async () => {
+  const name = onlineName();
+  if (!name) return;
+  await boardsReady;
+  const problem = onlineUnavailable();
+  if (problem) {
+    setOnlineMessage(problem, 'error');
+    return;
+  }
+  hostRoom(name);
+});
+
+$('btn-join').addEventListener('click', async () => {
+  const name = onlineName();
+  if (!name) return;
+  const code = normalizeCode($('online-code').value);
+  if (!code) {
+    setOnlineMessage('Le code du salon compte 4 caractères, lettres et chiffres.', 'error');
+    $('online-code').focus();
+    return;
+  }
+  await boardsReady;
+  const problem = onlineUnavailable();
+  if (problem) {
+    setOnlineMessage(problem, 'error');
+    return;
+  }
+  setOnlineMessage('');
+  openOnline({ role: 'guest', name, code, connect: () => joinRoom(code) });
+});
+$('online-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-join').click(); });
+
+// Au salon : on le quitte et on revient à l'entrée. À l'entrée : retour au menu, en abandonnant
+// un salon en cours d'ouverture.
+$('btn-online-back').addEventListener('click', () => {
+  if (onlinePlay) {
+    leaveOnline();
+    setOnlineMessage('');
+    renderOnline();
+    return;
+  }
+  openingAttempt++;
+  storeRoom(null); // une reprise abandonnée ne recommencera pas au prochain chargement
+  storeReferee(null);
+  setOnlineBusy(false);
+  setOnlineMessage('');
+  showMenu();
+});
+
+for (const id of ['online-board', 'online-goal', 'online-ai']) {
+  $(id).addEventListener('change', () => {
+    if (onlinePlay?.role !== 'host') return;
+    onlinePlay.session.referee.setInfo(lobbySettings());
+    renderOnline();
+  });
+}
+
+$('btn-online-start').addEventListener('click', () => {
+  const result = startOnlineGame({
+    plateau: $('online-board').value,
+    objectif: Number($('online-goal').value),
+    ia: Number($('online-ai').value) || 0,
+  });
+  if (!result.ok) setOnlineMessage(result.reason, 'error');
+});
+
+// Sur téléphone, la feuille de partage du système ; ailleurs, le presse-papiers. Le lien reste
+// affiché dans les deux cas, à copier à la main si besoin.
+$('btn-invite').addEventListener('click', async () => {
+  if (!onlinePlay?.code) return;
+  const link = inviteLink(onlinePlay.code);
+  $('invite-link').textContent = link;
+  $('invite-link').hidden = false;
+  try {
+    if (navigator.share && isPhone()) {
+      await navigator.share({ title: 'Command Board', text: `Rejoins ma partie de Command Board (salon ${onlinePlay.code})`, url: link });
+      return;
+    }
+    await navigator.clipboard.writeText(link);
+    setOnlineMessage('Lien copié : envoyez-le aux autres joueurs.', 'info');
+  } catch { /* partage annulé, presse-papiers refusé : le lien reste affiché */ }
+});
+
+// Au chargement de la page : retour dans le salon de cet onglet (page rechargée), ou invitation
+function startOnline() {
+  const room = storedRoom();
+  if (room?.name) {
+    resumeRoom(room);
+    return;
+  }
+  openInvite();
+}
+
+// Lien d'invitation (#salon=CODE) : l'écran en ligne, code rempli. Le fragment est retiré de
+// l'adresse, pour qu'un rechargement plus tard ne ramène pas à cette invitation.
+function openInvite() {
+  const code = codeFromHash(window.location.hash);
+  if (!code) return;
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  if (onlinePlay || session) return; // déjà en salon ou en partie : on n'interrompt rien
+  showOnlineScreen({ code });
+  setOnlineMessage(`Invitation au salon ${code} : choisissez votre nom, puis « Rejoindre ».`, 'info');
+}
+// Lien ouvert dans un onglet où le jeu l'est déjà : la page n'est pas rechargée
+window.addEventListener('hashchange', openInvite);
+
+function resumeRoom(room) {
+  if (onlineUnavailable()) {
+    storeRoom(null);
+    return;
+  }
+  showOnlineScreen();
+  if (room.role === 'guest') {
+    // L'hôte peut être lui aussi en train de recharger sa page : on insiste
+    const connect = room.local ? () => broadcastClient(LOCAL_CHANNEL) : () => joinRoom(room.code);
+    openOnline({ role: 'guest', name: room.name, code: room.code, local: room.local, connect, keepTrying: true });
+  } else if (room.local) {
+    openOnline({ role: 'host', name: room.name, local: true, remote: broadcastHost(LOCAL_CHANNEL), restore: storedReferee() });
+  } else {
+    hostRoom(room.name, { code: room.code, restore: storedReferee() });
+  }
+}
+
+// Essai entre deux onglets de ce navigateur, sans réseau, en local seulement. Dans la console :
 //   onglet 1 : enLigneDev.heberger('Ana')      onglet 2 : enLigneDev.rejoindre('Bo')
-//   onglet 1 : enLigneDev.lancer({ ia: 1 })    (plateau, objectif : voir startOnlineGame)
-//   enLigneDev.etat() pour voir le salon ; un hôte qui recharge sa page : enLigneDev.heberger('Ana', { reprendre: true })
+// puis comme en ligne (écran de salon). enLigneDev.lancer({ ia: 1, objectif: 3000 }) lance depuis
+// la console, enLigneDev.etat() résume la partie. Une page rechargée revient d'elle-même.
 if (['localhost', '127.0.0.1'].includes(window.location.hostname)) {
-  const CHANNEL = 'chasse-commandes-essai';
   window.enLigneDev = {
-    heberger(name = 'Hôte', { reprendre = false } = {}) {
-      openOnline({ role: 'host', name, remote: broadcastHost(CHANNEL), restore: reprendre ? storedReferee() : null });
+    heberger(name = 'Hôte') {
+      showOnlineScreen();
+      openOnline({ role: 'host', name, local: true, remote: broadcastHost(LOCAL_CHANNEL) });
       return 'Salon ouvert : rejoignez-le depuis un autre onglet.';
     },
     rejoindre(name = 'Invité') {
-      openOnline({ role: 'guest', name, connect: () => broadcastClient(CHANNEL) });
+      showOnlineScreen();
+      openOnline({ role: 'guest', name, local: true, connect: () => broadcastClient(LOCAL_CHANNEL) });
       return 'Demande de place envoyée.';
     },
     lancer: options => startOnlineGame(options),
@@ -1531,5 +1847,6 @@ if (['localhost', '127.0.0.1'].includes(window.location.hostname)) {
   };
 }
 
-loadBoards();
+const boardsReady = loadBoards();
 showMenu();
+boardsReady.then(startOnline);

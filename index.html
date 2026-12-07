@@ -40,6 +40,7 @@
       <div class="menu-options">
         <button id="btn-resume" class="menu-btn primary" hidden><span class="menu-ico">▶</span>Reprendre la partie</button>
         <button id="btn-start" class="menu-btn"><span class="menu-ico">✦</span>Nouvelle partie</button>
+        <button id="btn-online" class="menu-btn"><span class="menu-ico">⇄</span>Jouer en ligne</button>
         <button id="btn-builder" class="menu-btn"><span class="menu-ico">▦</span>Éditeur de plateaux</button>
         <button id="btn-rules" class="menu-btn"><span class="menu-ico">?</span>Règles</button>
         <button id="btn-last-journal" class="menu-link" hidden>Télécharger le journal de la dernière partie</button>
@@ -81,6 +82,60 @@
       <p id="setup-error" class="setup-error" hidden></p>
       <button id="btn-play" class="menu-btn">Jouer !</button>
       <button id="btn-back-menu" class="menu-btn secondary">Retour</button>
+    </div>
+  </div>
+
+  <!-- Jeu en ligne : entrée (créer ou rejoindre un salon), puis salon -->
+  <div id="online-screen" class="screen">
+    <div class="setup-container online-container">
+      <h2>Jouer en ligne</h2>
+      <div id="online-entry">
+        <div class="setup-field">
+          <label for="online-name">Votre nom :</label>
+          <input type="text" id="online-name" maxlength="12" autocomplete="nickname">
+        </div>
+        <button id="btn-host" class="menu-btn">Créer un salon</button>
+        <div class="online-or">ou</div>
+        <div class="online-join">
+          <input type="text" id="online-code" maxlength="5" placeholder="CODE" autocomplete="off"
+                 autocapitalize="characters" spellcheck="false" aria-label="Code du salon">
+          <button id="btn-join" class="menu-btn">Rejoindre</button>
+        </div>
+        <p class="online-hint">Jusqu'à 3 joueurs, humains ou IA. La partie se déroule sur l'appareil de
+          l'hôte : il garde la page ouverte jusqu'à la fin.</p>
+      </div>
+      <div id="online-lobby" hidden>
+        <div class="room-code-box">
+          <span class="room-label">Code du salon</span>
+          <span id="room-code"></span>
+        </div>
+        <button id="btn-invite" class="menu-btn secondary">Partager le lien d'invitation</button>
+        <p id="invite-link" class="online-hint" hidden></p>
+        <ul id="lobby-players"></ul>
+        <div id="lobby-settings">
+          <div class="setup-field">
+            <label for="online-board">Plateau :</label>
+            <select id="online-board"></select>
+          </div>
+          <div class="setup-field">
+            <label for="online-goal">Objectif :</label>
+            <select id="online-goal">
+              <option value="3000">3 000 GP (partie courte)</option>
+              <option value="5000">5 000 GP</option>
+              <option value="7500" selected>7 500 GP</option>
+              <option value="10000">10 000 GP</option>
+            </select>
+          </div>
+          <div class="setup-field">
+            <label for="online-ai">Joueurs IA :</label>
+            <select id="online-ai"></select>
+          </div>
+        </div>
+        <p id="lobby-info" class="online-hint"></p>
+        <button id="btn-online-start" class="menu-btn primary">Lancer la partie</button>
+      </div>
+      <p id="online-message" class="online-message" hidden></p>
+      <button id="btn-online-back" class="menu-btn secondary">Retour</button>
     </div>
   </div>
 

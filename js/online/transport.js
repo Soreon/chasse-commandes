@@ -11,7 +11,7 @@
 //   relier l'écran de l'hôte à l'arbitre qui tourne dans la même page.
 // - Réunion : plusieurs transports vus comme un seul. L'arbitre de l'hôte écoute ainsi à la fois
 //   l'écran de l'hôte (boucle locale) et les postes distants (réseau).
-// Le transport réseau viendra se ranger derrière la même interface.
+// Le transport réseau (peer.js, PeerJS) et celui entre deux onglets (broadcast.js) ont la même interface.
 //
 // Repris de Kwrkl (soreon.github.io/kwrkl, net.js).
 

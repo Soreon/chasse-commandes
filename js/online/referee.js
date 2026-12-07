@@ -13,7 +13,7 @@
 //                      { t: 'ready', round }          partie reconstruite et vérifiée : prêt à jouer
 //                      { t: 'autopilot', on }         laisser l'IA jouer à sa place, ou reprendre la main
 //                      { t: 'mismatch', turn }        empreinte différente en début de tour (information)
-//                      { t: 'ping' }
+//                      { t: 'ping' }                  signe de vie, auquel l'arbitre répond aussitôt
 //
 //   arbitre -> poste   { t: 'lobby', you, players, info }                          salon
 //                      { t: 'start', round, you, setup, options, choices, hashes, seats }   partie complète
@@ -255,6 +255,10 @@ export function createReferee({
         return setControl(index, message.on ? 'self' : null);
       case 'mismatch':
         return onMismatch(index, message.turn);
+      case 'ping':
+        // Réponse immédiate : un onglet d'hôte en arrière-plan espace ses minuteurs (tick), pas
+        // le traitement des messages. Le poste a ainsi des nouvelles de l'hôte à chaque signe de vie.
+        return sendTo(seat, { t: 'ping' });
     }
   });
 

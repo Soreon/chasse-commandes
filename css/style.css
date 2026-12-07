@@ -1074,7 +1074,7 @@ body {
 }
 
 /* === Menu principal (habillage) === */
-#main-menu, #setup-screen, #rules-screen, #victory-screen {
+#main-menu, #setup-screen, #online-screen, #rules-screen, #victory-screen {
   background:
     radial-gradient(ellipse 70% 55% at 50% 38%, rgba(74, 158, 255, 0.16), transparent 70%),
     radial-gradient(ellipse 50% 40% at 78% 82%, rgba(160, 64, 255, 0.14), transparent 70%),
@@ -1197,7 +1197,7 @@ body {
 
 @media (max-width: 720px), (max-height: 500px) {
   /* --- Menus : le contenu défile s'il dépasse, au lieu d'être coupé --- */
-  #setup-screen, #rules-screen, #victory-screen {
+  #setup-screen, #online-screen, #rules-screen, #victory-screen {
     justify-content: flex-start; overflow-x: hidden; overflow-y: auto; padding: 10px;
   }
   .setup-container, .rules-container, .victory-container { margin: auto; }
@@ -1503,3 +1503,34 @@ body {
 @media (max-height: 345px) {
   #board-minimap { width: 72px; height: 72px; }
 }
+
+/* === Jeu en ligne : entrée et salon === */
+#online-screen { flex-direction: column; align-items: center; justify-content: center; }
+.setup-container.online-container { display: block; width: min(100%, 460px); }
+.online-or { text-align: center; color: var(--text-secondary); margin: 0.8rem 0 0.3rem; font-size: 0.9rem; }
+.online-join { display: flex; gap: 8px; align-items: stretch; }
+.online-join input {
+  width: 7.5em; flex: none; padding: 8px 10px; border-radius: 10px; margin-top: 0.5rem;
+  background: var(--bg-dark); border: 1px solid var(--border-color); color: var(--text-primary);
+  font-size: 1.2rem; font-weight: 700; letter-spacing: 0.25em; text-align: center; text-transform: uppercase;
+}
+.online-join .menu-btn { flex: 1; padding-left: 12px; padding-right: 12px; }
+.online-hint { color: var(--text-secondary); font-size: 0.85rem; margin: 0.8rem 0 0.4rem; line-height: 1.4; }
+.online-hint[hidden], #online-entry[hidden], #online-lobby[hidden], #lobby-settings[hidden] { display: none; }
+#invite-link { word-break: break-all; user-select: all; }
+.room-code-box { display: flex; flex-direction: column; align-items: center; margin-bottom: 0.6rem; }
+.room-label { color: var(--text-secondary); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.1em; }
+#room-code { font-size: 2.6rem; font-weight: 800; letter-spacing: 0.3em; color: var(--accent-gold); padding-left: 0.3em; }
+#lobby-players { list-style: none; margin: 0.9rem 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+#lobby-players li {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05); border-left: 4px solid var(--pc, var(--border-color));
+}
+#lobby-players .lp-name { flex: 1; font-weight: 600; }
+#lobby-players .lp-note { font-size: 0.75rem; color: #f0a35a; }
+#lobby-players li.empty { color: var(--text-secondary); font-style: italic; border-left-color: transparent; }
+.online-message { margin: 0.6rem 0; padding: 8px 12px; border-radius: 10px; font-size: 0.9rem; line-height: 1.4; }
+.online-message.error { background: rgba(255, 70, 70, 0.12); color: #ffb3b3; border: 1px solid rgba(255, 70, 70, 0.35); }
+.online-message.info { background: rgba(74, 158, 255, 0.12); color: #cfe3ff; border: 1px solid rgba(74, 158, 255, 0.3); }
+.online-message[hidden] { display: none; }
+#btn-online-start:disabled { opacity: 0.45; cursor: default; }
