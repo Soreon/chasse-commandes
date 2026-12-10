@@ -908,11 +908,15 @@ export class Renderer3D {
     const length = (n - 1) * SPACING + TILE_SIZE + 2 * GAP;
     const center = new THREE.Vector3((c0 + c1) / 2 * SPACING, 0, (r0 + r1) / 2 * SPACING);
     const half = new THREE.Vector3(isH ? length / 2 : 0, 0, isH ? 0 : length / 2);
+    // Contre une case basse (dalle de dégâts, Tirelire), l'embout n'a pas de flanc où s'appuyer :
+    // il tient sur un pied
+    const low = tileId => (this.tileCenters[tileId]?.top ?? TILE_HEIGHT) < TILE_HEIGHT / 2;
     const beam = buildBeam({
-      start: center.clone().sub(half),
+      start: center.clone().sub(half), // côté de link.from (ouest ou nord)
       end: center.clone().add(half),
       height: TILE_HEIGHT,
       gradientMap: this._toonGradient,
+      feet: { start: low(link.from), end: low(link.to) },
     });
     this.boardGroup.add(beam.group);
     this.beams.push(beam);
