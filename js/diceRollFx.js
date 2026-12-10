@@ -20,10 +20,16 @@ import { PAWN_HEIGHT } from './pawn.js';
 
 const ROLL_SHARE = 0.66;  // part de l'effet laissée au lancer, au plus : le reste montre le résultat
 const OUTRO = 0.16;       // dernière part de l'effet : les dés filent vers le joueur
-// Hauteur du sol invisible des dés, entre le point visé par la caméra (0) et la caméra (1) : plus
-// près d'elle, les dés paraissent plus gros
+// Place du milieu du sol invisible des dés, entre le point visé par la caméra (0) et la caméra (1) :
+// plus près d'elle, les dés paraissent plus gros
 const TRAY_RISE = 0.45;
 const DIE_SIZE = 0.14;    // côté d'un dé, en part de la hauteur de la zone libre de l'écran
+// Caméra presque à l'horizontale : un sol horizontal se verrait par la tranche, les dés de profil.
+// Le sol des dés se penche alors vers elle, juste assez pour qu'elle le voie de cet angle au moins.
+const MIN_VIEW = THREE.MathUtils.degToRad(30);
+// Le fond du sol des dés s'arrête là où ils paraîtraient FAR fois plus petits qu'en son milieu :
+// sinon, vu de bas, il fuirait jusqu'à l'horizon et les dés avec lui
+const FAR = 1.6;
 
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const easeOut = t => 1 - (1 - t) ** 2;
@@ -107,9 +113,10 @@ function headingOf(camera) {
 }
 
 // Les dés sont vus par la caméra du plateau elle-même : même perspective, même angle, même
-// lumière que lui. Ils roulent sur un sol invisible et horizontal posé entre elle et le plateau, et
-// sont dessinés par-dessus lui (scène à part), sans jamais traverser une case ou un pion. Ce sol
-// suit la caméra si elle bouge pendant le lancer : les dés restent dans la zone libre de l'écran.
+// lumière que lui. Ils roulent sur un sol invisible posé entre elle et le plateau (horizontal, sauf
+// sous une caméra rasante), et sont dessinés par-dessus lui (scène à part), sans jamais traverser
+// une case ou un pion. Ce sol suit la caméra si elle bouge pendant le lancer : les dés restent dans
+// la zone libre de l'écran.
 //
 // view : { camera (caméra du plateau), target (point qu'elle vise), width, height (taille de la
 // vue), insets (place prise par l'interface sur chaque bord, en pixels), lights ({ ambient, sun },
@@ -129,11 +136,25 @@ function buildFront({ rolls, view, token, gradientMap, durationMs, random }) {
   };
   const middle = new THREE.Vector2((ndc.left + ndc.right) / 2, (ndc.top + ndc.bottom) / 2);
 
-  // Point du sol des dés vu en un point de l'écran. Un rayon qui passe au-dessus de l'horizon ne le
-  // touche pas : on le rapproche du milieu de la zone libre.
-  const floorY = target.y + TRAY_RISE * (camera.position.y - target.y);
-  const plane = new THREE.Plane(UP, -floorY);
+  // Milieu du sol des dés : vu au milieu de la zone libre (là où l'image montre le point visé), un
+  // peu plus loin que la moitié du chemin vers ce point
   const ray = new THREE.Raycaster();
+  ray.setFromCamera(middle, camera);
+  const along = ray.ray.direction.clone();
+  const center = camera.position.clone().addScaledVector(along, (1 - TRAY_RISE) * camera.position.distanceTo(target));
+
+  // Repère du sol des dés : x vers la droite de l'écran, z vers son bas. Il est horizontal, sauf
+  // sous une caméra rasante : il penche alors vers elle (voir MIN_VIEW).
+  const dip = Math.asin(-along.y); // le milieu est vu sous cet angle, sous l'horizontale
+  const tray = new THREE.Group();
+  tray.rotation.order = 'YXZ'; // pencher (autour de x), puis suivre le cap de la caméra (autour de y)
+  tray.rotation.set(Math.max(0, MIN_VIEW - dip), headingOf(camera), 0);
+  tray.position.copy(center);
+  tray.updateMatrixWorld();
+
+  // Point du sol des dés vu en un point de l'écran. Un rayon qui passe au-dessus de son horizon ne
+  // le touche pas : on le rapproche du milieu de la zone libre.
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(UP.clone().applyQuaternion(tray.quaternion), center);
   const hit = (x, y) => {
     for (let t = 0; t <= 1.001; t += 0.1) {
       ray.setFromCamera(new THREE.Vector2(x + (middle.x - x) * t, y + (middle.y - y) * t), camera);
@@ -142,14 +163,6 @@ function buildFront({ rolls, view, token, gradientMap, durationMs, random }) {
     }
     return null;
   };
-  const ahead = camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(camera.position).setY(floorY);
-  const center = hit(middle.x, middle.y) || ahead;
-
-  // Repère du sol des dés : x vers la droite de l'écran, z vers son bas
-  const tray = new THREE.Group();
-  tray.position.copy(center);
-  tray.rotation.y = headingOf(camera);
-  tray.updateMatrixWorld();
   const corner = (x, y) => tray.worldToLocal(hit(x, y) || center.clone());
   const topLeft = corner(ndc.left, ndc.top);
   const topRight = corner(ndc.right, ndc.top);
@@ -162,6 +175,15 @@ function buildFront({ rolls, view, token, gradientMap, durationMs, random }) {
     minZ: Math.max(topLeft.z, topRight.z),
     maxZ: Math.min(bottomLeft.z, bottomRight.z),
   };
+  // Un dé paraît d'autant plus petit qu'il est loin devant la caméra. Sur le sol des dés, cet
+  // éloignement ne dépend que de z (la caméra ne penche pas sur le côté) : le fond s'arrête au z où
+  // il atteint FAR fois celui du milieu.
+  const forward = camera.getWorldDirection(new THREE.Vector3());
+  const depthPerZ = new THREE.Vector3(0, 0, 1).applyQuaternion(tray.quaternion).dot(forward); // < 0
+  if (depthPerZ < -1e-3) {
+    const centerDepth = center.clone().sub(camera.position).dot(forward);
+    bounds.minZ = Math.max(bounds.minZ, ((FAR - 1) * centerDepth) / depthPerZ);
+  }
 
   // Taille des dés : une part de la zone libre, quelle que soit la distance de la caméra
   const distance = camera.position.distanceTo(center);
