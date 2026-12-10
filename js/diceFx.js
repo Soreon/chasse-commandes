@@ -33,7 +33,12 @@ const PIPS = {
   6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]],
 };
 
-function faceTexture(value) {
+// Valeur de chaque face, dans l'ordre des faces d'un cube de Three.js (+x, -x, +y, -y, +z, -z) :
+// deux faces opposées font 7
+export const FACE_VALUES = [3, 4, 1, 6, 2, 5];
+export const DIE_INK = INK;
+
+export function faceTexture(value) {
   const unit = 4;
   const canvas = document.createElement('canvas');
   canvas.width = FACE * unit;
@@ -74,7 +79,7 @@ export function buildDice({ count, mesh, size, top, ground, gradientMap, random 
   const group = new THREE.Group();
   const box = new THREE.BoxGeometry(1, 1, 1);
   // Faces opposées : leur somme fait 7 (ordre des faces d'un cube : +x, -x, +y, -y, +z, -z)
-  const faces = [3, 4, 1, 6, 2, 5].map(value => new THREE.MeshToonMaterial({ map: faceTexture(value), gradientMap }));
+  const faces = FACE_VALUES.map(value => new THREE.MeshToonMaterial({ map: faceTexture(value), gradientMap }));
   const outline = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide });
 
   const rest = ground + SIDE / 2;
