@@ -298,7 +298,19 @@ function launch(game, { online = null } = {}) {
   renderer2d.loadImages();
 
   const renderer3d = new Renderer3D();
-  renderer3d.init($('board-3d-wrapper'));
+  try {
+    renderer3d.init($('board-3d-wrapper'));
+  } catch (e) {
+    // Pas de WebGL (accélération graphique coupée, carte graphique refusée) : retour au menu,
+    // qui dit quoi faire, plutôt qu'un écran de jeu vide
+    console.error(e);
+    renderer2d.dispose();
+    if (online) leaveOnline();
+    else keepScreenAwake(false);
+    $('no-3d').hidden = false;
+    showMenu();
+    return false;
+  }
   renderer3d.setFollow(settings.follow);
   renderer3d.setEnvironmentVisible(settings.scenery);
   $('opt-scenery').checked = settings.scenery;
@@ -361,6 +373,7 @@ function launch(game, { online = null } = {}) {
       log.error('boucle de jeu', e.message, { stack: e.stack, pending: game.pending });
       addLogEntry(`Erreur : ${e.message} (le journal de la partie en garde le détail)`, 'negative');
     });
+  return true;
 }
 
 // Arrête la partie affichée et libère tout ce qu'elle utilisait
@@ -2113,7 +2126,7 @@ function onlineStarted(play, { newGame, conflict }) {
       ui.onlineFailure();
       return;
     }
-    launch(built.game, { online: { client, n: built.n, turnIndex: built.turnIndex, speed: client.options.speed || 1 } });
+    if (!launch(built.game, { online: { client, n: built.n, turnIndex: built.turnIndex, speed: client.options.speed || 1 } })) return;
     client.ready();
   } else if (conflict) {
     session.controller.requestRebuild('conflit');
@@ -2554,6 +2567,18 @@ function initBuilderControls() {
   refreshSegmented(genSize);
   document.querySelectorAll('.segmented[data-select="builder-gen-size"] button').forEach((btn, i) => { btn.title = genSize.options[i].textContent; });
 }
+
+// Sans WebGL, le plateau 3D ne peut pas s'afficher : le menu le dit dès l'ouverture
+function webglAvailable() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext(); // simple essai : rendre le contexte
+    return !!gl;
+  } catch {
+    return false;
+  }
+}
+$('no-3d').hidden = webglAvailable();
 
 const boardsReady = loadBoards();
 showMenu();

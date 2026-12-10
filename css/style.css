@@ -294,6 +294,7 @@ select.input option { background: var(--cc-plaque); color: var(--cc-encre); }
   text-decoration: underline; text-underline-offset: 3px;
 }
 .menu-link:hover { color: var(--cc-encre); }
+.menu-alert { align-self: stretch; margin-top: 12px; padding: 10px 12px; background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau); }
 
 /* === Écrans de formulaire : nouvelle partie, en ligne, règles === */
 .form-screen { flex-direction: column; background: var(--cc-fond); }
