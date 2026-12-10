@@ -1020,6 +1020,7 @@ function showDice(rolls, ms, { faces = true } = {}) {
 
 // En dessous, un lancer de dés en 3D ne vaut pas la peine (vitesse de jeu très élevée)
 const MIN_ROLL_MS = 300;
+const MIN_COINS_MS = 300; // pareil pour les pièces qu'une case verse au joueur
 const SHOW_TOTAL_MS = 900; // durée minimale d'affichage du total des dés
 
 // Dés du joueur lancés en 3D ; seul leur total s'affiche, quand ils s'arrêtent. Sans lancer en 3D
@@ -1879,6 +1880,11 @@ const ui = {
   },
   log: addLogEntry,
   notif: showNotif,
+  // Pièces qui jaillissent de la case vers le joueur ; trop brèves à vitesse très élevée, on
+  // s'en passe (le gain reste dans la notification et le journal)
+  gain(gain, ms) {
+    if (session && ms >= MIN_COINS_MS) session.renderer3d.coinGain(gain, ms);
+  },
   rollDice,
   animateMove(effect, ms) {
     if (!session) return Promise.resolve();

@@ -5,7 +5,8 @@
 //     on reprend avec `game.resume(choix)`.
 //   - { kind: 'effect', type, ... } : quelque chose est à montrer (dé, déplacement, message) ;
 //     on reprend avec `game.resume()` une fois l'animation jouée (ou tout de suite en simulation).
-// Les journaux et notifications s'accumulent dans `game.events` (à vider avec `takeEvents()`).
+// Les journaux, notifications, annonces et gains versés par une case s'accumulent dans
+// `game.events` (à vider avec `takeEvents()`).
 //
 // Une partie est entièrement déterminée par sa graine et la suite des choix.
 
@@ -321,6 +322,13 @@ export class Game {
     player.gp += amount;
     this.stats.flow[source] = (this.stats.flow[source] || 0) + amount;
     this.journal.add('gp', { playerId: player.id, amount, source, gp: player.gp });
+  }
+
+  // Gain versé par une case (Départ, checkpoint, Tirelire, Booster…) : l'écran fait jaillir des
+  // pièces de cette case vers le joueur. Le signal ne compte pas dans l'état de la partie.
+  _tileGain(player, amount, source, tileId) {
+    this._gain(player, amount, source);
+    if (amount > 0) this.events.push({ type: 'gain', playerId: player.id, amount, tileId });
   }
 
   _transfer(from, to, amount, source) {
@@ -732,7 +740,7 @@ export class Game {
 
   _breakCube(player, cube) {
     const gp = cube.accumulatedGP;
-    this._gain(player, gp, 'cube');
+    this._tileGain(player, gp, 'cube', player.position); // la case où elle s'est brisée
     this.log(`La Tirelire se brise ! ${player.name} reçoit les ${gp} pièces qu'elle contenait !`, 'important');
     this.notif('💎', `Tirelire ! +${gp} pièces`, 'positive');
 
@@ -747,7 +755,7 @@ export class Game {
     if (!color || player.checkpoints[color]) return;
 
     player.checkpoints[color] = true;
-    this._gain(player, RULES.checkpointBonus, 'checkpoint');
+    this._tileGain(player, RULES.checkpointBonus, 'checkpoint', tile.id);
     let extra = '';
     if (player.hand.length < RULES.maxHandSize) {
       player.hand.push(...this._drawCards(1));
@@ -760,11 +768,11 @@ export class Game {
   // Passage ou arrêt sur la case Départ : bonus, tour complet, puis victoire éventuelle
   _reachStart(player, stopping) {
     const bonus = stopping ? RULES.startStopBonus : RULES.startPassBonus;
-    this._gain(player, bonus, 'start');
+    this._tileGain(player, bonus, 'start', this.startTileId);
     this.log(`${player.name} ${stopping ? 's\'arrête sur' : 'passe par'} le Départ ! +${bonus} pièces.`, stopping ? 'important' : '');
 
     if (allCheckpointsVisited(player)) {
-      this._gain(player, RULES.lapBonus, 'lap');
+      this._tileGain(player, RULES.lapBonus, 'lap', this.startTileId);
       const missing = RULES.maxHandSize - player.hand.length;
       if (missing > 0) player.hand.push(...this._drawCards(missing));
       resetCheckpoints(player);
@@ -783,7 +791,7 @@ export class Game {
     if (idx === -1) return;
     const [pot] = this.honeyPots.splice(idx, 1);
     if (pot.isGood) {
-      this._gain(player, RULES.honeyGoodGP, 'honey');
+      this._tileGain(player, RULES.honeyGoodGP, 'honey', tileId);
       this.log(`${player.name} trouve du miel ! +${RULES.honeyGoodGP} pièces !`, 'important');
       this.notif('🍯', `Miel ! +${RULES.honeyGoodGP} pièces`, 'positive');
     } else {
@@ -985,7 +993,7 @@ export class Game {
   *_landOnBooster(player) {
     const percent = player.boosterPercent;
     const bonus = Math.floor(Math.max(0, player.gp) * percent / 100);
-    this._gain(player, bonus, 'booster');
+    this._tileGain(player, bonus, 'booster', player.position);
     player.boosterPercent = RULES.boosterStart;
     this.log(`Case Booster ! Multiplicateur de ${percent} % : +${bonus} pièces.`, 'important');
     this.notif('🚀', `Booster ${percent} % ! +${bonus} pièces`, 'positive');
@@ -1034,7 +1042,7 @@ export class Game {
         yield* this._eventHoney(player);
         break;
       default:
-        this._gain(player, RULES.eventFallbackGP, 'event');
+        this._tileGain(player, RULES.eventFallbackGP, 'event', player.position);
         this.log(`Événement ! +${RULES.eventFallbackGP} pièces.`, 'important');
         yield this._message(player, `Événement : +${RULES.eventFallbackGP} pièces`);
     }
@@ -1070,7 +1078,7 @@ export class Game {
   *_eventMarket(player) {
     const roll = rollDie(this.rng);
     const gp = roll * RULES.marketPerPip;
-    this._gain(player, gp, 'event');
+    this._tileGain(player, gp, 'event', player.position);
     this.log(`Jour de marché ! Dé : ${roll} × ${RULES.marketPerPip} = +${gp} pièces !`, 'important');
     yield this._message(player, `Jour de marché ! ${roll} × ${RULES.marketPerPip} = +${gp} pièces !`);
   }
@@ -1086,7 +1094,7 @@ export class Game {
   *_eventFeast(player) {
     const owned = this.tiles.filter(t => t.owner === player.id).length;
     const bonus = RULES.feastBase + owned * RULES.feastPerTile;
-    this._gain(player, bonus, 'event');
+    this._tileGain(player, bonus, 'event', player.position);
     this.log(`Fête du village ! ${RULES.feastBase} pièces + ${owned} parcelle${owned > 1 ? 's' : ''} × ${RULES.feastPerTile} = +${bonus} pièces !`, 'important');
     yield this._message(player, `Fête du village ! +${bonus} pièces (${RULES.feastBase} + ${owned} × ${RULES.feastPerTile})`);
   }

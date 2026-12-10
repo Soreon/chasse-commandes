@@ -23,6 +23,7 @@ import { buildConfuse } from './confuseFx.js';
 import { buildToll } from './tollFx.js';
 import { buildMagnet } from './magnetFx.js';
 import { buildRoulette } from './rouletteFx.js';
+import { buildCoinGain } from './coinGainFx.js';
 
 const TILE_SIZE = 1;
 const TILE_HEIGHT = 1;
@@ -1404,7 +1405,7 @@ export class Renderer3D {
 
   // Une Tirelire se brise sous son cavalier : elle éclate sur place pendant que le gain s'affiche,
   // le pion retombe sur la case, puis le cube réapparaît à sa case d'origine.
-  animateCubeBreak({ cubeId, playerId, sourceTileId, gp }, durationMs) {
+  animateCubeBreak({ cubeId, playerId, sourceTileId }, durationMs) {
     const cubeObj = this.cubeObjs[cubeId];
     if (!cubeObj) return Promise.resolve();
 
@@ -1418,14 +1419,7 @@ export class Renderer3D {
     const tokenFrom = token ? token.mesh.position.y : 0;
     const tokenTo = this.tileCenters[cubeObj.tileId]?.stand ?? DAMAGE_TILE_HEIGHT;
     if (token) token.animating = true;
-
-    // Gain affiché au-dessus du cube, qui monte en s'effaçant
-    const shared = this._labelMaterial(`+${gp} 🪙`, { fg: '#ffd700' });
-    const labelMaterial = shared.clone();
-    const label = new THREE.Sprite(labelMaterial);
-    label.scale.set(0.36 * shared.userData.aspect, 0.36, 1);
-    label.renderOrder = 30;
-    this.overlayGroup.add(label);
+    // Son contenu jaillit ensuite de la case en pièces, avec le montant (voir coinGain)
 
     const spin = new THREE.Vector3(0, 1, 0);
     return this._tween(durationMs, (k) => {
@@ -1445,8 +1439,6 @@ export class Renderer3D {
         if (token) token.mesh.position.y = tokenTo;
       }
       if (token) this._placeBadge(token);
-      label.position.set(brokeAt.x, brokeAt.y + 0.9 + k * 0.9, brokeAt.z);
-      labelMaterial.opacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
 
       if (k >= 1) {
         mesh.scale.setScalar(1);
@@ -1456,8 +1448,6 @@ export class Renderer3D {
           token.baseY = tokenTo;
           token.animating = false;
         }
-        this.overlayGroup.remove(label);
-        labelMaterial.dispose();
       }
     });
   }
@@ -1587,6 +1577,36 @@ export class Renderer3D {
       if (k >= 1) {
         this._diceRolls.splice(this._diceRolls.indexOf(roll), 1);
         roll.dispose();
+      }
+    });
+  }
+
+  // Une case verse des pièces à un joueur : elles jaillissent de son dessus, devant le pion, et
+  // retombent dans sa tête, avec le montant (voir coinGainFx.js). La partie n'attend pas : le
+  // pion peut repartir, les pièces le suivent.
+  coinGain({ playerId, tileId, amount }, durationMs) {
+    const token = this.tokens[playerId];
+    const center = this.tileCenters[tileId];
+    if (!this.scene || !token || !center) return;
+    // Une Tirelire posée sur la case : le pion se tient dessus, les pièces sortent du dé
+    const cube = Object.values(this.cubeObjs).find(c => c.tileId === tileId && !c.animating);
+    const top = cube ? cube.mesh.position.y + TILE_SIZE / 2 : center.top;
+    const shared = this._labelMaterial(`+${amount}`, { fg: '#ffd700' });
+    const effect = buildCoinGain({
+      source: new THREE.Vector3(center.x, top, center.z),
+      head: () => this._headOf(playerId) || new THREE.Vector3(center.x, top + PAWN_HEIGHT, center.z),
+      mesh: token.mesh,
+      restScale: () => (playerId === this.currentPlayerId ? CURRENT_PAWN_SCALE : 1),
+      amount,
+      camera: this.camera,
+      label: { material: shared.clone(), aspect: shared.userData.aspect },
+    });
+    this.fxGroup.add(effect.group);
+    this._tween(durationMs, (k) => {
+      effect.update(k);
+      if (k >= 1) {
+        this.fxGroup.remove(effect.group);
+        effect.dispose();
       }
     });
   }

@@ -5,6 +5,8 @@
 //   sync(game)                      rafraîchit l'affichage à partir de l'état du moteur
 //   log(message, style)             ajoute une ligne au journal
 //   notif(icon, text, style)        affiche une notification brève
+//   gain(gain, ms)                  une case verse des pièces à un joueur : elles en jaillissent
+//                                   vers lui (la partie n'attend pas)
 //   rollDice(effect, ms)            -> Promise, lance les dés à l'écran et montre leur total
 //   animateMove(effect, ms)         -> Promise, déplacement d'une case à la suivante
 //   animateTeleport(effect, ms)     -> Promise, saut d'une case à une autre
@@ -41,7 +43,21 @@ export const TIMING = {
   announce: 2200,     // annonce d'un pouvoir et son effet visuel
   roulette: 3200,     // roulette du Joker ou machine à sous, puis l'effet obtenu
   spotlight: 1700,    // arrivée d'un propriétaire sur une case gagnée à distance
+  coins: 1600,        // pièces qui jaillissent d'une case vers le joueur (la partie n'attend pas)
 };
+
+// Gains versés par une case, réunis quand le même joueur en reçoit plusieurs de la même case en
+// même temps (passage au Départ et bonus de tour) : une seule gerbe de pièces, pour la somme
+export function mergeGains(events) {
+  const merged = [];
+  for (const event of events) {
+    if (event.type !== 'gain') continue;
+    const same = merged.find(g => g.playerId === event.playerId && g.tileId === event.tileId);
+    if (same) same.amount += event.amount;
+    else merged.push({ playerId: event.playerId, tileId: event.tileId, amount: event.amount });
+  }
+  return merged;
+}
 
 export function hasSavedGame() {
   try {
@@ -154,14 +170,16 @@ export class GameController {
     }
   }
 
-  // Transmet journal et notifications ; retourne les annonces à jouer à l'écran, dans l'ordre
+  // Transmet journal, notifications et gains ; retourne les annonces à jouer à l'écran, dans l'ordre
   _flushEvents() {
     const announcements = [];
-    for (const event of this.game.takeEvents()) {
+    const events = this.game.takeEvents();
+    for (const event of events) {
       if (event.type === 'log') this.ui.log(event.message, event.style);
       else if (event.type === 'notif') this.ui.notif(event.icon, event.text, event.style);
       else if (event.type === 'announce') announcements.push(event);
     }
+    for (const gain of mergeGains(events)) this.ui.gain(gain, this.ms(TIMING.coins));
     return announcements;
   }
 
