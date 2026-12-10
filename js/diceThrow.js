@@ -47,42 +47,8 @@ const between = (random, a, b) => a + random() * (b - a);
 // Vitesse de rotation au hasard sur chaque axe, dans un sens ou dans l'autre
 const spin = (random, min, max) => [0, 0, 0].map(() => between(random, min, max) * (random() < 0.5 ? -1 : 1));
 
-// Du ciel : les dés tombent sur la case du joueur, dans les coins libres autour de son pion.
-//   center : milieu de la case { x, z } ; floorY : hauteur où se pose le pion ;
-//   pawn : { x, z, radius, height } ; side : côté d'un dé
-export function skyThrow({ count, center, floorY, pawn, side, reach = 0.47 }) {
-  const half = side / 2;
-  const halfDiagonal = half * Math.SQRT2;
-  // Départ dans un coin, en diagonale du pion : assez loin de lui, assez loin des bords
-  const near = (pawn.radius + halfDiagonal) / Math.SQRT2 + 0.01;
-  const far = Math.max(near, reach - halfDiagonal);
-  let corners = null;
-  return {
-    count,
-    half,
-    gravity: 18,
-    floorY,
-    // reach : bords de la case, un peu en deçà de son rebord
-    walls: { minX: center.x - reach, maxX: center.x + reach, minZ: center.z - reach, maxZ: center.z + reach },
-    posts: [{ x: pawn.x, z: pawn.z, radius: pawn.radius, height: 3 }],
-    launch(i, random) {
-      // Un coin par dé, dans un ordre tiré au hasard une fois pour tout le lancer
-      if (i === 0) corners = [[1, 1], [1, -1], [-1, 1], [-1, -1]].sort(() => random() - 0.5);
-      const [sx, sz] = corners[i % 4];
-      return {
-        position: [
-          center.x + sx * between(random, near, far),
-          floorY + between(random, 1.5, 2) + i * 0.2,
-          center.z + sz * between(random, near, far),
-        ],
-        velocity: [between(random, -0.4, 0.4), -between(random, 0.5, 1.5), between(random, -0.4, 0.4)],
-        spin: spin(random, 8, 16),
-      };
-    },
-  };
-}
-
-// Au premier plan : de gros dés lancés depuis le bas de l'écran, sur un sol invisible.
+// Lancer depuis le bas de l'écran, sur un sol invisible. Il est doux : les dés s'arrêtent vers le
+// milieu de la zone visible, et non au loin, où ils paraîtraient petits.
 //   bounds : { minX, maxX, minZ, maxZ }, partie du sol visible à l'écran (z grandit vers le bas
 //   de l'écran) ; side : côté d'un dé
 export function frontThrow({ count, bounds, side }) {
@@ -113,11 +79,12 @@ export function frontThrow({ count, bounds, side }) {
 // options :
 //   count     nombre de dés ; half : demi-côté d'un dé ; gravity : pesanteur (unités par s²)
 //   floorY    hauteur du sol ; walls : { minX, maxX, minZ, maxZ }, bords qui retiennent les dés
-//   posts     obstacles verticaux [{ x, z, radius, height }] (le pion, par exemple)
+//   posts     obstacles verticaux [{ x, z, radius, height }]
 //   launch(i, random) → { position, velocity, spin } (tableaux de 3 nombres) : départ du dé i
 //   random    source de hasard ; tries : nombre d'essais au plus ; maxTime : durée d'un lancer au plus
-// Retourne { steps, time, frames, up } : `frames[i]` donne, pour le dé i et chaque pas, 7 nombres
-// (position x, y, z puis quaternion x, y, z, w) ; `up[i]` est l'indice de sa face finale du dessus.
+// Retourne { steps, time, rest, frames, up } : `frames[i]` donne, pour le dé i et chaque pas, 7
+// nombres (position x, y, z puis quaternion x, y, z, w) ; `up[i]` est l'indice de sa face finale du
+// dessus ; `rest` est le moment où les dés se sont immobilisés, `time` la fin de la simulation.
 export function simulateThrow(CANNON, options) {
   const { tries = 12 } = options;
   let fallback = null;
@@ -200,6 +167,7 @@ function runOnce(CANNON, { count, half, gravity, floorY = 0, walls, posts = [], 
   return {
     steps,
     time: step * STEP,
+    rest: Math.max(0, step - calm) * STEP,
     frames: frames.map(f => f.slice(0, steps * 7)),
     up: faces.map(f => f.index),
     settled: calm >= calmSteps,

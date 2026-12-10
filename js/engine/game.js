@@ -411,8 +411,9 @@ export class Game {
     const rolls = [];
     for (let i = 0; i < this.diceCount(); i++) rolls.push(rollDie(this.rng));
     const total = rolls.reduce((a, b) => a + b, 0);
-    this.log(`${player.name} lance ${rolls.length > 1 ? `${rolls.length} dés` : 'le dé'} : ${rolls.join(' + ')}${rolls.length > 1 ? ` = ${total}` : ''}`);
     yield this._effect('dice', { playerId: player.id, rolls, total });
+    // Au journal une fois les dés arrêtés à l'écran : il ne dévoile pas le résultat pendant qu'ils roulent
+    this.log(`${player.name} lance ${rolls.length > 1 ? `${rolls.length} dés` : 'le dé'} : ${rolls.join(' + ')}${rolls.length > 1 ? ` = ${total}` : ''}`);
 
     // 3. Déplacement
     const { cubeBrokeOnArrival } = yield* this._move(player, total);

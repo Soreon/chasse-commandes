@@ -5,7 +5,7 @@
 //   sync(game)                      rafraîchit l'affichage à partir de l'état du moteur
 //   log(message, style)             ajoute une ligne au journal
 //   notif(icon, text, style)        affiche une notification brève
-//   showDice(rolls, ms)             montre le résultat des dés
+//   rollDice(effect, ms)            -> Promise, lance les dés à l'écran et montre leur total
 //   animateMove(effect, ms)         -> Promise, déplacement d'une case à la suivante
 //   animateTeleport(effect, ms)     -> Promise, saut d'une case à une autre
 //   animateCubeBreak(effect, ms)    -> Promise, une Tirelire se brise et paie son cavalier
@@ -33,7 +33,7 @@ const SAVE_KEY = 'chasseCommandes.partie';
 // Durées de base en millisecondes (divisées par la vitesse choisie)
 export const TIMING = {
   step: 400,
-  dice: 1300,
+  dice: 2400,         // les dés roulent, s'arrêtent, puis filent vers le joueur
   betweenTurns: 800,
   aiThink: 500,
   teleport: 700,
@@ -274,8 +274,7 @@ export class GameController {
         this._firstTurn = false;
         break;
       case 'dice':
-        ui.showDice(effect.rolls, this.ms(TIMING.dice - 100));
-        await this.wait(TIMING.dice);
+        await Promise.all([ui.rollDice(effect, this.ms(TIMING.dice)), this.wait(TIMING.dice)]);
         break;
       case 'move':
         await ui.animateMove(effect, this.ms(TIMING.step));

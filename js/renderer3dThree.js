@@ -160,12 +160,22 @@ export class Renderer3D {
     // Place prise par l'interface sur chaque bord (pixels) : valeur affichée, et valeur à rejoindre
     this._insets = { top: 0, right: 0, bottom: 0, left: 0 };
     this._insetsGoal = { top: 0, right: 0, bottom: 0, left: 0 };
+
+    // Lancers de dés en cours : dessinés par-dessus le plateau (voir rollDice)
+    this._diceRolls = [];
+    this._diceModule = null;
   }
 
   // === Initialisation ===
 
   init(wrapperEl) {
     this.wrapper = wrapperEl;
+
+    // Lancer de dés en 3D : chargé à part, car sa bibliothèque de physique vient d'un CDN. Tant
+    // qu'il n'est pas là (ou s'il ne vient pas), rollDice() répond null et le jeu montre les dés à plat.
+    import('./diceRollFx.js')
+      .then((module) => { this._diceModule = module; })
+      .catch(e => console.warn('Lancer de dés en 3D indisponible :', e));
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x1a1a2e);
@@ -462,6 +472,18 @@ export class Renderer3D {
     this._updateHover();
     this._notifyViewChange();
     this.webglRenderer.render(this.scene, this.camera);
+
+    // Dés lancés : par-dessus le plateau, avec la même caméra
+    if (this._diceRolls.length) {
+      const gl = this.webglRenderer;
+      gl.autoClear = false;
+      for (const { overlay } of this._diceRolls) {
+        overlay.sync();
+        gl.clearDepth();
+        gl.render(overlay.scene, overlay.camera);
+      }
+      gl.autoClear = true;
+    }
   }
 
   _tmp = new THREE.Vector3();
@@ -1529,6 +1551,42 @@ export class Renderer3D {
     return new THREE.Vector3(token.mesh.position.x, token.baseY + PAWN_HEIGHT + 0.12, token.mesh.position.z);
   }
 
+  // Lance les dés du joueur au premier plan (voir diceRollFx.js) ; ils s'arrêtent sur `rolls`.
+  // `onSettled(msLeft)` est appelé quand ils s'immobilisent, avec le temps qu'il reste à l'effet.
+  // Retourne une promesse qui se termine avec l'effet, ou null si le lancer en 3D n'est pas
+  // disponible (bibliothèque de physique pas encore chargée).
+  rollDice(rolls, playerId, durationMs, onSettled) {
+    if (!this.scene || !this._diceModule) return null;
+    const canvas = this.webglRenderer.domElement;
+    const roll = this._diceModule.buildDiceRoll({
+      rolls,
+      durationMs,
+      gradientMap: this._toonGradient,
+      token: this.tokens[playerId] || null,
+      view: {
+        camera: this.camera,
+        target: this.controls.target,
+        width: canvas.clientWidth,
+        height: canvas.clientHeight,
+        insets: { ...this._insetsGoal },
+        lights: { ambient: this.ambientLight, sun: this.dirLight },
+      },
+    });
+    this._diceRolls.push(roll);
+    let settled = false;
+    return this._tween(durationMs, (k) => {
+      roll.update(k);
+      if (!settled && k >= roll.settleAt) {
+        settled = true;
+        if (onSettled) onSettled(durationMs * (1 - k));
+      }
+      if (k >= 1) {
+        this._diceRolls.splice(this._diceRolls.indexOf(roll), 1);
+        roll.dispose();
+      }
+    });
+  }
+
   // Joue l'effet d'un pouvoir. Les roulettes (Roulette, Jackpot) enchaînent sur l'effet obtenu.
   playEffect(fx, playerId, durationMs) {
     if (!fx || !this.scene || !this._headOf(playerId)) return Promise.resolve();
@@ -1966,6 +2024,8 @@ export class Renderer3D {
     const tweens = this._tweens;
     this._tweens = [];
     for (const tween of tweens) tween.resolve();
+    for (const roll of this._diceRolls) roll.dispose();
+    this._diceRolls = [];
 
     if (this._resizeObs) this._resizeObs.disconnect();
     if (this._listeners) this._listeners.abort();

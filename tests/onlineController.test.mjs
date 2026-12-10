@@ -38,7 +38,7 @@ function fakeUi({ moveMs = 0, onSync = null } = {}) {
   const ui = {
     asked: 0, cancelled: 0, messages: 0, replaced: [], failures: 0, victory: false, game: null, moveMs,
     sync(game) { ui.game = game; if (onSync) onSync(game); },
-    log() {}, notif() {}, showDice() {},
+    log() {}, notif() {}, rollDice: () => Promise.resolve(),
     animateMove: () => (ui.moveMs > 0 ? new Promise(resolve => setTimeout(resolve, ui.moveMs)) : Promise.resolve()),
     animateTeleport: () => Promise.resolve(),
     animateCubeBreak: () => Promise.resolve(),

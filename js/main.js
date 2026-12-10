@@ -1017,6 +1017,26 @@ function showDice(rolls, ms) {
   diceTimer = setTimeout(() => display.classList.add('hidden'), ms);
 }
 
+// En dessous, un lancer de dés en 3D ne vaut pas la peine (vitesse de jeu très élevée)
+const MIN_ROLL_MS = 300;
+const SHOW_TOTAL_MS = 900; // durée minimale d'affichage du total des dés
+
+// Dés du joueur lancés en 3D ; leur total s'affiche quand ils s'arrêtent. Sans lancer en 3D
+// (bibliothèque de physique pas encore chargée, effet trop bref), le total s'affiche tout de suite.
+function rollDice(effect, ms) {
+  const mine = session;
+  if (!mine) return Promise.resolve();
+  const roll = ms >= MIN_ROLL_MS
+    ? mine.renderer3d.rollDice(effect.rolls, effect.playerId, ms, (left) => {
+      // Assez longtemps pour être lu, même si l'écran rame et que l'arrêt des dés arrive tard
+      if (session === mine) showDice(effect.rolls, Math.max(left, SHOW_TOTAL_MS));
+    })
+    : null;
+  if (roll) return roll;
+  showDice(effect.rolls, ms - 100);
+  return Promise.resolve();
+}
+
 // Pion en mouvement sur la minimap, en même temps que dans la vue 3D
 function animateMinimap(effect, ms) {
   const mine = session;
@@ -1857,7 +1877,7 @@ const ui = {
   },
   log: addLogEntry,
   notif: showNotif,
-  showDice,
+  rollDice,
   animateMove(effect, ms) {
     if (!session) return Promise.resolve();
     return Promise.all([session.renderer3d.animateMove(effect, ms), animateMinimap(effect, ms)]);

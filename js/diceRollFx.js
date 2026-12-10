@@ -1,41 +1,29 @@
-// Lancer de dés en 3D : les dés roulent, puis s'arrêtent sur le nombre que le moteur de jeu a déjà
-// tiré avec sa graine. Le hasard de l'animation (départ, élan, rotation) vient de `random`
-// (Math.random par défaut) et ne touche jamais au hasard de la partie : deux appareils voient deux
-// lancers différents, mais le même résultat.
+// Lancer de dés en 3D : de gros dés lancés depuis le bas de l'écran, au-dessus du plateau et vus
+// sous le même angle que lui, s'arrêtent sur le nombre que le moteur de jeu a déjà tiré avec sa
+// graine, puis filent vers le joueur.
 //
-// Avec la physique (styles `sky` et `front`), le lancer est d'abord simulé en entier (voir
-// diceThrow.js). On regarde quelle face finit en haut, puis on tourne le dessin du dé dans son
-// corps pour que cette face porte le nombre tiré. Le mouvement ne change pas : seules les faces
-// échangent leurs nombres, ce qui ne se voit pas.
+// Le lancer est d'abord simulé en entier par un moteur physique (voir diceThrow.js). On regarde
+// quelle face finit en haut, puis on tourne le dessin du dé dans son corps pour que cette face porte
+// le nombre tiré. Le mouvement ne change pas : seules les faces échangent leurs nombres, ce qui ne se
+// voit pas. Le hasard de l'animation (départ, élan, rotation) vient de `random` (Math.random par
+// défaut) et ne touche jamais au hasard de la partie : deux appareils voient deux lancers
+// différents, mais le même résultat.
 //
-// Styles :
-//   sky   : les dés tombent du ciel sur la case du joueur, rebondissent et roulent autour de son
-//           pion, s'arrêtent, puis sautent vers lui
-//   front : de gros dés lancés au premier plan depuis le bas de l'écran, au-dessus du plateau et
-//           vus sous le même angle que lui, qui filent ensuite vers le joueur
-//   drawn : comme sky, mais sans physique : chute et rebonds dessinés, le dé ralentit sa rotation
-//           pour se poser sur la bonne face
-//
-// buildDiceRoll(style, context) construit l'effet ; il se pilote par update(k), k allant de 0 à 1.
+// buildDiceRoll(context) construit l'effet ; il se pilote par update(k), k allant de 0 à 1, et se
+// dessine par-dessus le plateau (voir Renderer3D.rollDice).
 
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { FACE_VALUES, DIE_INK, faceTexture } from './diceFx.js';
-import { FACE_AXES, STEP, frontThrow, simulateThrow, skyThrow } from './diceThrow.js';
+import { FACE_AXES, STEP, frontThrow, simulateThrow } from './diceThrow.js';
 import { PAWN_HEIGHT } from './pawn.js';
 
-export const ROLL_STYLES = {
-  sky: 'Du ciel, sur la case',
-  front: 'Au premier plan',
-  drawn: 'Du ciel, sans physique',
-};
-
 const ROLL_SHARE = 0.66;  // part de l'effet laissée au lancer, au plus : le reste montre le résultat
-const OUTRO = 0.16;       // dernière part de l'effet : les dés s'en vont
-const SKY_SIDE = 0.24;    // côté d'un dé sur la case (une case fait 1) : plus gros, ils ne
-                          // tiennent plus à plat dans ses coins, autour du pion
-const PAWN_RADIUS = 0.14; // place prise par le pion au milieu de la case (ses mains flottent un
-                          // peu au-delà)
+const OUTRO = 0.16;       // dernière part de l'effet : les dés filent vers le joueur
+// Hauteur du sol invisible des dés, entre le point visé par la caméra (0) et la caméra (1) : plus
+// près d'elle, les dés paraissent plus gros
+const TRAY_RISE = 0.45;
+const DIE_SIZE = 0.14;    // côté d'un dé, en part de la hauteur de la zone libre de l'écran
 
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const easeOut = t => 1 - (1 - t) ** 2;
@@ -83,21 +71,6 @@ function relabel(value, upIndex) {
   return new THREE.Quaternion().setFromUnitVectors(from, to);
 }
 
-// Nombre lu sur la face du dessus d'un dé, d'après son orientation dans le monde
-function readTop(object) {
-  const q = object.getWorldQuaternion(new THREE.Quaternion());
-  let best = 0;
-  let height = -Infinity;
-  FACE_AXES.forEach((axis, i) => {
-    const h = new THREE.Vector3(...axis).applyQuaternion(q).y;
-    if (h > height) {
-      best = i;
-      height = h;
-    }
-  });
-  return FACE_VALUES[best];
-}
-
 // Lancer simulé, rejoué : place chaque dé à un instant donné (en secondes de simulation)
 function player(result) {
   const qa = new THREE.Quaternion();
@@ -123,81 +96,8 @@ function player(result) {
 function clockOf(result, durationMs) {
   const seconds = durationMs / 1000;
   const rate = Math.max(1, result.time / (seconds * ROLL_SHARE));
-  return k => k * seconds * rate;
+  return { clock: k => k * seconds * rate, rate };
 }
-
-// Pion : ce qu'il faut savoir de lui pour lancer les dés sur sa case
-function pawnOf(token) {
-  const { mesh } = token;
-  const size = mesh.scale.x;
-  return {
-    mesh,
-    size,
-    ground: token.baseY,
-    top: new THREE.Vector3(mesh.position.x, token.baseY + PAWN_HEIGHT * size, mesh.position.z),
-  };
-}
-
-// Fin commune aux dés posés sur la case : ils sautent ensemble vers la tête du pion et y
-// disparaissent, et le pion gonfle en les recevant
-function hopToPawn(dice, pawn, k) {
-  const leap = clamp01((k - (1 - OUTRO)) / OUTRO);
-  if (leap > 0) {
-    for (const { die } of dice) {
-      die.position.lerp(pawn.top, easeOut(leap));
-      die.position.y += Math.sin(leap * Math.PI) * 0.3;
-      die.scale.setScalar(Math.max(1 - leap * leap, 0.001));
-    }
-  } else {
-    for (const { die } of dice) die.scale.setScalar(1);
-  }
-  const gulp = Math.max(0, 1 - Math.abs(k - 0.97) / 0.03);
-  pawn.mesh.scale.setScalar(pawn.size * (1 + 0.15 * gulp));
-}
-
-// --- Du ciel, avec la physique ---
-
-function buildSky({ rolls, token, center, gradientMap, durationMs, random }) {
-  const pawn = pawnOf(token);
-  const options = skyThrow({
-    count: rolls.length,
-    center,
-    floorY: pawn.ground,
-    pawn: { x: pawn.top.x, z: pawn.top.z, radius: PAWN_RADIUS * pawn.size, height: PAWN_HEIGHT * pawn.size },
-    side: SKY_SIDE,
-  });
-  const result = simulateThrow(CANNON, { ...options, random });
-  const made = makeDice(rolls.length, SKY_SIDE, gradientMap);
-  made.dice.forEach(({ inner }, i) => inner.quaternion.copy(relabel(rolls[i], result.up[i])));
-  const place = player(result);
-  const clock = clockOf(result, durationMs);
-
-  return {
-    group: made.group,
-    update(k) {
-      const time = clock(k);
-      made.dice.forEach(({ die }, i) => place(i, time, die));
-      hopToPawn(made.dice, pawn, k);
-    },
-    // Nombres lus sur les dés une fois arrêtés (pour vérifier)
-    check() {
-      made.dice.forEach(({ die }, i) => place(i, result.time, die));
-      made.group.updateMatrixWorld(true);
-      return made.dice.map(({ inner }) => readTop(inner));
-    },
-    dispose() {
-      made.dispose();
-      pawn.mesh.scale.setScalar(pawn.size);
-    },
-  };
-}
-
-// --- Au premier plan : une scène à part, dessinée par-dessus le plateau ---
-
-// Hauteur du sol invisible des dés, entre le point visé par la caméra (0) et la caméra (1) : plus
-// près d'elle, les dés paraissent plus gros
-const TRAY_RISE = 0.45;
-const FRONT_SIZE = 0.14; // côté d'un dé, en part de la hauteur de la zone libre de l'écran
 
 // Cap de la caméra : rotation autour de la verticale qui fait regarder un objet (son -z) dans la
 // même direction qu'elle, à l'horizontale
@@ -268,7 +168,7 @@ function buildFront({ rolls, view, token, gradientMap, durationMs, random }) {
   const viewHeight = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / camera.zoom;
   const freeHeight = (height - insets.top - insets.bottom) / height;
   const freeWidth = (width - insets.left - insets.right) / width;
-  const side = Math.min(FRONT_SIZE * viewHeight * freeHeight, 0.2 * viewHeight * camera.aspect * freeWidth);
+  const side = Math.min(DIE_SIZE * viewHeight * freeHeight, 0.2 * viewHeight * camera.aspect * freeWidth);
   // Zone libre trop petite (téléphone couché) : les dés débordent un peu plutôt que de s'entasser
   for (const [min, max] of [['minX', 'maxX'], ['minZ', 'maxZ']]) {
     const mid = (bounds[min] + bounds[max]) / 2;
@@ -282,7 +182,7 @@ function buildFront({ rolls, view, token, gradientMap, durationMs, random }) {
   const made = makeDice(rolls.length, side, gradientMap);
   made.dice.forEach(({ inner }, i) => inner.quaternion.copy(relabel(rolls[i], result.up[i])));
   const place = player(result);
-  const clock = clockOf(result, durationMs);
+  const { clock, rate } = clockOf(result, durationMs);
 
   const scene = new THREE.Scene();
   scene.add(tray);
@@ -349,13 +249,10 @@ function buildFront({ rolls, view, token, gradientMap, durationMs, random }) {
 
   return {
     overlay: { scene, camera, sync: pose },
+    // Moment (de 0 à 1) où les dés s'immobilisent : le résultat se lit
+    settleAt: Math.min(1 - OUTRO, result.rest / ((durationMs / 1000) * rate)),
     update(k) {
       progress = k;
-    },
-    check() {
-      made.dice.forEach(({ die }, i) => place(i, result.time, die));
-      tray.updateMatrixWorld(true);
-      return made.dice.map(({ inner }) => readTop(inner));
     },
     dispose() {
       made.dispose();
@@ -366,79 +263,10 @@ function buildFront({ rolls, view, token, gradientMap, durationMs, random }) {
   };
 }
 
-// --- Du ciel, sans physique ---
-
-// Rebonds d'un dé, en temps comptés depuis son départ : [début, fin, hauteur]. Avant, il tombe.
-const LANDING = 0.3;
-const BOUNCES = [[LANDING, 0.6, 0.45], [0.6, 0.82, 0.16], [0.82, 1, 0.05]];
-const FALL_HEIGHT = 2.6;
-const DRAWN_SHARE = 0.6;  // part de l'effet que dure la chute d'un dé, rebonds compris
-const STAGGER = 0.06;     // décalage entre deux dés
-
-function buildDrawn({ rolls, token, center, gradientMap, random }) {
-  const pawn = pawnOf(token);
-  const made = makeDice(rolls.length, SKY_SIDE, gradientMap);
-  const rest = pawn.ground + SKY_SIDE / 2;
-  const corners = [[1, 1], [1, -1], [-1, 1], [-1, -1]].sort(() => random() - 0.5);
-  const plans = rolls.map((value, i) => {
-    const [sx, sz] = corners[i % 4];
-    const spot = new THREE.Vector3(center.x + sx * (0.25 + random() * 0.04), rest, center.z + sz * (0.25 + random() * 0.04));
-    const from = spot.clone().add(new THREE.Vector3((random() - 0.5) * 0.5, 0, (random() - 0.5) * 0.5));
-    // Orientation finale : la face tirée en haut, tournée au hasard autour de la verticale
-    const faceUp = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...FACE_AXES[FACE_VALUES.indexOf(value)]), UP);
-    const end = new THREE.Quaternion().setFromAxisAngle(UP, random() * Math.PI * 2).multiply(faceUp);
-    const axis = new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).normalize();
-    return { spot, from, end, axis, turns: Math.PI * (3 + random() * 3), delay: i * STAGGER };
-  });
-  const spin = new THREE.Quaternion();
-
-  return {
-    group: made.group,
-    update(k) {
-      made.dice.forEach(({ die, inner }, i) => {
-        const { spot, from, end, axis, turns, delay } = plans[i];
-        const t = clamp01((k - delay) / DRAWN_SHARE);
-        let height = (1 - (t / LANDING) ** 2) * FALL_HEIGHT;
-        let landed = LANDING;
-        for (const [start, stop, peak] of BOUNCES) {
-          if (t >= start) {
-            height = Math.sin(clamp01((t - start) / (stop - start)) * Math.PI) * peak;
-            landed = start;
-          }
-        }
-        die.position.lerpVectors(from, spot, easeOut(t));
-        die.position.y = rest + Math.max(0, height);
-        // La rotation ralentit jusqu'à s'arrêter pile sur l'orientation finale
-        spin.setFromAxisAngle(axis, turns * (1 - t) ** 3);
-        die.quaternion.multiplyQuaternions(spin, end);
-        // Le dé s'écrase un instant à chaque contact
-        const squash = t >= LANDING && t < 1 ? Math.max(0, 1 - (t - landed) / 0.035) : 0;
-        inner.scale.set(SKY_SIDE, SKY_SIDE * (1 - 0.25 * squash), SKY_SIDE);
-        die.visible = k >= delay;
-      });
-      hopToPawn(made.dice, pawn, k);
-    },
-    check() {
-      made.dice.forEach(({ die }, i) => die.quaternion.copy(plans[i].end));
-      made.group.updateMatrixWorld(true);
-      return made.dice.map(({ inner }) => readTop(inner));
-    },
-    dispose() {
-      made.dispose();
-      pawn.mesh.scale.setScalar(pawn.size);
-    },
-  };
-}
-
-// style : clé de ROLL_STYLES.
-// context : { rolls (nombres tirés par le moteur), durationMs, gradientMap, random,
-//   token et center (styles sky et drawn : pion du joueur et milieu de sa case { x, z }),
-//   view (style front : voir buildFront ; token y sert aussi) }
-// Retourne { group (à ajouter à la scène) ou overlay ({ scene, camera, sync }, à dessiner par-dessus),
-//   update(k), check(), dispose() }
-export function buildDiceRoll(style, context) {
-  const ctx = { random: Math.random, ...context };
-  if (style === 'front') return buildFront(ctx);
-  if (style === 'drawn') return buildDrawn(ctx);
-  return buildSky(ctx);
+// context : { rolls (nombres tirés par le moteur), durationMs, gradientMap (dégradé de l'ombrage
+//   « toon »), token (pion du joueur, facultatif), view (voir buildFront), random }
+// Retourne { overlay: { scene, camera, sync }, settleAt, update(k), dispose() } : `overlay` est à
+// dessiner par-dessus le plateau, après avoir appelé sync().
+export function buildDiceRoll(context) {
+  return buildFront({ random: Math.random, ...context });
 }
