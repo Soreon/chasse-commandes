@@ -20,7 +20,7 @@ test('minuscules et accents se ramènent aux capitales', () => {
 });
 
 test('la couleur du texte se choisit', () => {
-  const grid = pixelLabelGrid('+250 GP', { fg: '#ffd700' });
+  const grid = pixelLabelGrid('+250 🪙', { fg: '#ffd700' });
   assert.ok(count(grid, '#ffd700') > 0);
   assert.equal(count(grid, '#ffffff'), 0);
 });
@@ -36,7 +36,7 @@ test('un émoji devient une icône de 7 × 7 points, avec ou sans variante d\'af
 });
 
 test('toutes les icônes font 7 × 7 points', () => {
-  for (const emoji of ['🎲', '⚡', '❓', '🛡️', '🦸', '🦹', '🍯', '🧭', '💰', '⭐', '💫', '🃏', '🎰', '🪙']) {
+  for (const emoji of ['🎲', '⚡', '❓', '🛡️', '🐈', '🍯', '🧭', '💰', '⭐', '💫', '🃏', '🎰', '🪙']) {
     const grid = pixelLabelGrid(emoji, { bg: null });
     assert.equal(grid.width, 9, emoji);
     assert.equal(grid.height, 9, emoji);
@@ -46,8 +46,8 @@ test('toutes les icônes font 7 × 7 points', () => {
 
 test('les étiquettes du jeu n\'utilisent que des caractères dessinés', () => {
   const labels = [
-    'Nv 5', '7 pas', '+1250 GP', '×2',
-    '🎲 7 pas ⚡ ❓3 🛡️2 ×2 🦸4 🦹1',
+    'Nv 5', '7 pas', '+1250 🪙', '×2',
+    '🎲 7 pas ⚡ ❓3 🛡️2 ×2 ⭐4 🐈1',
     '🍯', '🧭', '💰', '⭐', '💫', '🃏', '🎰', '🪙',
   ];
   for (const label of labels) assert.deepEqual(unknownCharacters(label), [], label);

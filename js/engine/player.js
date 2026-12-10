@@ -3,7 +3,7 @@
 import { RULES } from './config.js';
 
 export const PLAYER_COLORS = ['#4a9eff', '#ff6b6b', '#50e890'];
-export const AI_NAMES = ['Terra', 'Aqua'];
+export const AI_NAMES = ['Margot', 'Basile'];
 
 export function createPlayer(id, name, isHuman, color, hand) {
   return {
@@ -11,24 +11,24 @@ export function createPlayer(id, name, isHuman, color, hand) {
     name,
     isHuman,
     color,
-    gp: RULES.startingGP,   // GP en poche
+    gp: RULES.startingGP,   // pièces en poche (« gp » dans tout le code)
     position: 0,            // id de la case occupée
     hand,
     checkpoints: { red: false, blue: false, yellow: false, green: false },
     // États temporaires
     stunned: false,         // passe son prochain tour
-    confusedTurns: 0,       // tours restants à partir au hasard aux intersections
-    gpProtector: 0,         // pertes de GP encore bloquées (cumulable)
+    confusedTurns: 0,       // tours restants à partir au hasard aux croisements
+    gpProtector: 0,         // Boucliers : pertes de pièces encore bloquées (cumulable)
     doubleTollTurns: 0,     // tours restants de péages doublés
-    justiceTurns: 0,        // tours restants avec Captain Justice
-    darkTurns: 0,           // tours restants avec Captain Dark
+    starTurns: 0,           // tours restants avec la Bonne étoile
+    catTurns: 0,            // tours restants avec le Chat noir
     boosterPercent: RULES.boosterStart,
     lastDirection: null,    // pour interdire le demi-tour
     eliminated: false,
   };
 }
 
-// Fortune = GP en poche + valeur des cases possédées
+// Fortune = pièces en poche + valeur des parcelles possédées
 export function calculateNetWorth(player, tiles) {
   let tileValues = 0;
   for (const tile of tiles) {

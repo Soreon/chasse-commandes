@@ -11,7 +11,7 @@ import { runHeadless } from '../js/engine/headless.js';
 
 const boards = JSON.parse(readFileSync(fileURLToPath(new URL('../boards.json', import.meta.url)), 'utf8'));
 
-function playedGame(boardName = 'Skull', seed = 21) {
+function playedGame(boardName = 'Crâne', seed = 21) {
   const game = new Game({
     boardEntry: boards[boardName], boardName, gpGoal: 7500, seed,
     players: [{ name: 'A', isHuman: false }, { name: 'B', isHuman: false }, { name: 'C', isHuman: false }],
@@ -28,7 +28,7 @@ test('le journal note tout ce qu\'il faut pour comprendre une partie', () => {
   const data = exported(game);
 
   assert.equal(data.format, JOURNAL_FORMAT);
-  assert.equal(data.meta.setup.boardName, 'Skull');
+  assert.equal(data.meta.setup.boardName, 'Crâne');
   assert.equal(data.meta.setup.seed, 21);
   assert.equal(data.meta.setup.players.length, 3);
   assert.equal(data.meta.rules.winOnPass, RULES.winOnPass);
@@ -50,7 +50,7 @@ test('le journal note tout ce qu\'il faut pour comprendre une partie', () => {
   assert.equal(typeof turn.rng, 'number');
   assert.ok('gp' in turn.players[0] && 'position' in turn.players[0] && 'hand' in turn.players[0]);
 
-  // Chaque mouvement de GP dit qui, combien, pourquoi, et le solde obtenu
+  // Chaque mouvement de pièces dit qui, combien, pourquoi, et le solde obtenu
   const gp = data.entries.find(e => e.type === 'gp');
   assert.ok(Number.isInteger(gp.playerId) && typeof gp.amount === 'number' && gp.source && typeof gp.gp === 'number');
 
@@ -64,7 +64,7 @@ test('le journal note tout ce qu\'il faut pour comprendre une partie', () => {
 });
 
 test('une partie se rejoue à l\'identique à partir de son journal', () => {
-  const game = playedGame('Spaceship', 5);
+  const game = playedGame('Vaisseau', 5);
   const report = replayJournal(exported(game));
 
   assert.equal(report.problem, null);
@@ -74,7 +74,7 @@ test('une partie se rejoue à l\'identique à partir de son journal', () => {
 });
 
 test('le rejeu signale la première différence', () => {
-  const data = exported(playedGame('Keyblade', 8));
+  const data = exported(playedGame('Clé', 8));
 
   // Un solde falsifié dans un instantané de tour
   const tampered = JSON.parse(JSON.stringify(data));
@@ -97,7 +97,7 @@ test('le rejeu signale la première différence', () => {
 });
 
 test('un journal interrompu se rejoue jusqu\'où il va', () => {
-  const data = exported(playedGame('Honeypot', 3));
+  const data = exported(playedGame('Pot de miel', 3));
   const cut = { ...data, entries: data.entries.slice(0, Math.floor(data.entries.length / 2)) };
   const report = replayJournal(cut);
   assert.equal(report.ok, true);
@@ -130,9 +130,9 @@ test('le journal d\'une partie reprise depuis une sauvegarde se rejoue aussi', (
 });
 
 test('journal coupé : rien n\'est noté, la partie se déroule pareil', () => {
-  const withJournal = playedGame('Toon', 2);
+  const withJournal = playedGame('Coupe', 2);
   const without = new Game({
-    boardEntry: boards.Toon, boardName: 'Toon', gpGoal: 7500, seed: 2,
+    boardEntry: boards.Coupe, boardName: 'Coupe', gpGoal: 7500, seed: 2,
     players: [{ name: 'A' }, { name: 'B' }, { name: 'C' }],
   });
   without.journal.enabled = false;

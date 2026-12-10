@@ -7,7 +7,7 @@
 //   npm run generate -- --count 200 --quiet       seulement le bilan (pour vérifier en masse)
 //   npm run generate -- --reference               mesures des plateaux de boards.json
 //
-// Légende : S Départ, R B Y G checkpoints, a-f cases commande (leur zone), x dégâts, D Prize Cube,
+// Légende : S Départ, R B Y G checkpoints, a-f parcelles (leur zone), x dégâts, D Tirelire,
 //           + Bonus, ? Événement, $ Booster, - | téléporteurs.
 
 import { readFileSync } from 'node:fs';
@@ -34,7 +34,7 @@ const percent = value => `${Math.round(value * 100)} %`;
 
 function describe(metrics) {
   return [
-    `${metrics.tiles} cases : ${metrics.command} commande (${percent(metrics.commandShare)}) en zones de ${metrics.zones.join('/')},`,
+    `${metrics.tiles} cases : ${metrics.command} parcelles (${percent(metrics.commandShare)}) en zones de ${metrics.zones.join('/')},`,
     `${metrics.damage} dégâts (pistes de ${metrics.tracks.join('/')}), ${metrics.bonus} bonus, ${metrics.events} événements, ${metrics.boosters} booster(s)`,
     `\n  ${metrics.loops} boucles, ${metrics.junctions} carrefours, ${metrics.links} téléporteurs, tour complet en ${metrics.lap} pas,`,
     `plus long couloir sans choix : ${metrics.corridor} cases`,

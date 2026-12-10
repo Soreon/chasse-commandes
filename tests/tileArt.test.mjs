@@ -16,7 +16,7 @@ function art(rows, palette) {
 const kindAt = (model, x, y) => model.cells.find(c => c.x === x && c.y === y).kind;
 const colorAt = (model, x, y) => model.cells.find(c => c.x === x && c.y === y).color;
 
-test('case commande : cadre, fond gris et emplacement en creux au centre', () => {
+test('parcelle : cadre, fond gris et emplacement en creux au centre', () => {
   const model = analyzeTileArt(art([
     'HHHHHHH',
     'LffffFS',

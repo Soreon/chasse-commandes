@@ -17,8 +17,8 @@ Liste mise de côté après la revue du 27/11/2026. Rien de tout cela n'est comm
 - **Écran de fin avec la courbe de fortune** de chaque joueur au fil des tours.
 - **Raccourcis clavier** (Espace pour lancer, flèches pour la direction, Échap pour fermer).
 - **Sons** (dé, achat, péage, victoire) avec un réglage de volume.
-- **Règles complétées** : rachat forcé, vente forcée, Prize Cube, événements de plateau et
-  faillite n'y figurent pas encore.
+- **Règles complétées** : rachat forcé, vente forcée et faillite n'y figurent pas encore
+  (la Tirelire et les événements de plateau y sont, en une ligne chacun).
 - **Rejouer une partie** à partir de sa graine et de la liste des choix (le moteur le permet).
 
 ## Éditeur de plateaux
@@ -28,8 +28,16 @@ Liste mise de côté après la revue du 27/11/2026. Rien de tout cela n'est comm
 - Conserver le nom des zones à la sauvegarde (elles sont renommées « Zone A », « Zone B »…).
 - Adapter l'éditeur au téléphone (le jeu l'est, l'éditeur pas encore).
 - Plus de 6 zones, grilles non carrées, boutons Annuler / Rétablir visibles (Ctrl+Z / Ctrl+Y existent déjà).
+- Choisir l'événement du plateau (champs `event` et `companions` de `boards.json`). Un plateau
+  enregistré depuis l'éditeur n'en a pas : sa case Événement rapporte simplement des pièces.
 
 ## Identité du jeu
 
-- Le thème actuel (nom, personnages, plateaux, événements) est calqué sur un jeu existant et
-  conservé tel quel pour l'instant. À terme : nom, plateaux et thème propres, créés avec l'éditeur.
+- Depuis le 09/12/2026, le vocabulaire est propre au jeu : cartes par famille et valeur (Foudre,
+  Élan, Bouclier, Joker), pouvoirs, pièces, parcelles, Tirelire, événements (Montgolfière, Jour de
+  marché, Pie voleuse, Fête du village, Bourrasque, Miel sauvage), compagnons (Bonne étoile, Chat noir).
+- Reste calqué sur le jeu d'origine : le nom « Chasse-Commandes » (gardé pour l'instant ;
+  « Archipéage » a été évoqué) et le tracé de sept plateaux (Secret, Royal, Vaisseau, Pot de miel,
+  Crâne, Coupe, Clé), seulement renommés. À terme : des plateaux propres, créés avec l'éditeur.
+- La Tirelire est encore dessinée comme un dé violet (vue 3D, minimap, étiquette) : lui donner
+  une forme de tirelire.

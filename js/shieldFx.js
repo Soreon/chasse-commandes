@@ -1,4 +1,4 @@
-// Protecteur GP : le joueur se met à l'abri de la prochaine perte de GP. Trois boucliers en pixel
+// Bouclier : le joueur se met à l'abri de la prochaine perte de pièces. Trois boucliers en pixel
 // art tournent autour de son pion en passant derrière lui, se resserrent et s'y fondent.
 //
 // buildShield(options) construit l'effet ; il se pilote par update(k), k allant de 0 à 1. Il

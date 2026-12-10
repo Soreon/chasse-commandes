@@ -1,4 +1,4 @@
-// Navigateur : ce tour-ci, le joueur peut partir dans n'importe quelle direction. Une boussole en
+// Boussole : ce tour-ci, le joueur peut partir dans n'importe quelle direction. Une boussole en
 // pixel art tombe du ciel sur la tête de son pion ; son aiguille s'affole, s'arrête, et quatre
 // flèches filent sur le sol vers les cases voisines.
 //

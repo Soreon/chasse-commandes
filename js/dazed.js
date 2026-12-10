@@ -1,4 +1,4 @@
-// Stun, après la foudre : le joueur frappé reste sonné. Une ronde d'étoiles en pixel art tourne
+// Étourdir, après la foudre : le joueur frappé reste sonné. Une ronde d'étoiles en pixel art tourne
 // autour de sa tête et passe derrière elle, pendant qu'il vacille.
 //
 // buildDazed(options) construit la ronde ; elle se pilote par update(t), t allant de 0 à 1 sur le

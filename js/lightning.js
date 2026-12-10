@@ -1,4 +1,4 @@
-// Foudre du Stun : une salve d'éclairs en pixel art tombe du ciel sur le pion visé.
+// Foudre du pouvoir Étourdir : une salve d'éclairs en pixel art tombe du ciel sur le pion visé.
 //
 // Trois éclairs fins frappent tour à tour sa case, autour de lui, puis un gros tombe sur sa tête.
 // buildLightning(options) construit la salve ; elle se pilote par update(t), t allant de 0 à 1

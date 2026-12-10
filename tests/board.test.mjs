@@ -13,7 +13,7 @@ import { selectCardsForHand, getHandDef, HandType } from '../js/engine/cards.js'
 const root = new URL('../', import.meta.url);
 const boards = JSON.parse(readFileSync(fileURLToPath(new URL('boards.json', root)), 'utf8'));
 
-// Trois cases commande en ligne dans la zone A, plus un départ
+// Trois parcelles en ligne dans la zone A, plus un départ
 const lineBoard = () => parseBoardJSON({
   grid: [[{ type: 'start' }, { type: 'command', zone: 'A' }, { type: 'command', zone: 'A' }, { type: 'command', zone: 'A' }]],
   zones: [],
@@ -118,20 +118,20 @@ for (const [name, entry] of Object.entries(boards)) {
   });
 }
 
-test('une main consomme les cartes les plus faibles, ou celles choisies par le joueur', () => {
+test('un pouvoir dépense les cartes les plus faibles, ou celles choisies par le joueur', () => {
   const hand = [
-    { instanceId: 'a', type: 'attack', value: 7 },
-    { instanceId: 'b', type: 'attack', value: 2 },
-    { instanceId: 'c', type: 'attack', value: 4 },
-    { instanceId: 'd', type: 'magic', value: 2 },
+    { instanceId: 'a', type: 'bolt', value: 7 },
+    { instanceId: 'b', type: 'bolt', value: 2 },
+    { instanceId: 'c', type: 'bolt', value: 4 },
+    { instanceId: 'd', type: 'dash', value: 2 },
   ];
   const stun = getHandDef(HandType.STUN);
-  const navigator = getHandDef(HandType.NAVIGATOR);
+  const confuse = getHandDef(HandType.CONFUSE);
 
   assert.deepEqual(selectCardsForHand(hand, stun).map(c => c.instanceId), ['b']);
-  assert.deepEqual(selectCardsForHand(hand, navigator).map(c => c.instanceId), ['b', 'c']);
+  assert.deepEqual(selectCardsForHand(hand, confuse).map(c => c.instanceId), ['b', 'c']);
   assert.deepEqual(selectCardsForHand(hand, stun, ['a']).map(c => c.instanceId), ['a']);
-  // Un choix invalide (mauvais type) retombe sur le choix par défaut
+  // Un choix invalide (mauvaise famille) retombe sur le choix par défaut
   assert.deepEqual(selectCardsForHand(hand, stun, ['d']).map(c => c.instanceId), ['b']);
   assert.equal(selectCardsForHand(hand, getHandDef(HandType.GOLDEN_CHANCE)), null);
 });

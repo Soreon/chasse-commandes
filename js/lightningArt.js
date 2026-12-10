@@ -1,4 +1,4 @@
-// Dessins en pixel art de la foudre du Stun : des grilles de points (voir pixelGrid.js), que
+// Dessins en pixel art de la foudre du pouvoir Étourdir : des grilles de points (voir pixelGrid.js), que
 // lightning.js peint dans des textures.
 
 import { EDGE, createGrid, put, dab, addEdge } from './pixelGrid.js';

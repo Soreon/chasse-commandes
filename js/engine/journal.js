@@ -1,7 +1,7 @@
 // Journal détaillé d'une partie, pour l'analyser après coup. Module pur.
 //
 // Le moteur y inscrit tout ce qui se passe : chaque arrêt (décision demandée ou effet à montrer),
-// chaque choix reçu, chaque mouvement de GP avec son origine, chaque ligne du journal de jeu, et
+// chaque choix reçu, chaque mouvement de pièces avec son origine, chaque ligne du journal de jeu, et
 // un instantané complet de l'état au début de chaque tour. L'interface y ajoute le versant
 // technique (erreurs, fluidité, actions du joueur, environnement).
 //
@@ -13,9 +13,9 @@
 //   request  le moteur s'arrête : décision demandée à un joueur, ou effet à montrer
 //   choice   réponse à une décision (avec l'état du hasard à cet instant, pour pouvoir rejouer)
 //   log      ligne du journal de jeu
-//   gp       mouvement de GP : qui, combien, pourquoi, solde après
+//   gp       mouvement de pièces : qui, combien, pourquoi, solde après
 //   notif    notification affichée
-//   announce annonce d'une main ou d'une capture, avec son effet visuel
+//   announce annonce d'un pouvoir ou d'une capture, avec son effet visuel
 //   end      fin de partie : vainqueur, raison, scores, état final
 // Types écrits par l'interface : env, ui, perf, error, visibility, save (voir js/sessionLog.js).
 

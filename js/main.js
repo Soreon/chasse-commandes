@@ -5,7 +5,7 @@ import { Game } from './engine/game.js';
 import { randomSeed } from './engine/rng.js';
 import { RULES } from './engine/config.js';
 import { TILE_TYPE_NAMES, countOwnedInZone, countTilesInZone, intrinsicValue } from './engine/board.js';
-import { CardType, CARD_TYPE_LABELS, HAND_DEFINITIONS, getHandDef, selectCardsForHand } from './engine/cards.js';
+import { CardType, CARD_TYPE_LABELS, CARD_TYPE_ROLES, HAND_DEFINITIONS, getHandDef, selectCardsForHand } from './engine/cards.js';
 import { PLAYER_COLORS, AI_NAMES } from './engine/player.js';
 import { GameController, hasSavedGame, loadSavedGame, clearSavedGame, onlineGame, savedGameSummary } from './controller.js';
 import { createOnlineSession } from './online/session.js';
@@ -27,11 +27,11 @@ const $ = id => document.getElementById(id);
 // Milliers séparés par une espace insécable ordinaire : la police pixel n'a pas l'espace fine
 const gp = n => n.toLocaleString('fr-FR').replace(/ /g, ' ');
 
-// Icône pixel de chaque type de carte (js/icons.js)
+// Icône pixel de chaque famille de cartes (js/icons.js)
 const CARD_TYPE_ICONS = {
-  [CardType.ATTACK]: 'sword',
-  [CardType.MAGIC]: 'magic',
-  [CardType.MISC]: 'star',
+  [CardType.BOLT]: 'bolt',
+  [CardType.DASH]: 'speed',
+  [CardType.SHIELD]: 'shield',
   [CardType.JOKER]: 'crown',
 };
 
@@ -246,7 +246,7 @@ $('btn-play').addEventListener('click', () => {
   const opponentCount = parseInt($('opponent-count').value, 10);
   const players = [];
   if (!spectator) {
-    players.push({ name: $('player-name').value.trim() || 'Ventus', isHuman: true });
+    players.push({ name: $('player-name').value.trim() || 'Camille', isHuman: true });
   }
   const aiCount = spectator ? opponentCount + 1 : opponentCount;
   for (let i = 0; i < aiCount; i++) {
@@ -621,13 +621,15 @@ document.addEventListener('pointerdown', (e) => {
   // Toucher l'écran referme l'infobulle affichée (un appui sur une case en rouvre une)
   if (e.pointerType === 'touch') hideTooltip($('tile-tooltip'));
   if (!e.target.closest('#hud-controls, #btn-hud-menu')) setHudMenu(false);
+  // Un appui ailleurs que sur la main ou sa bulle repose la carte ouverte
+  if (openCardId !== null && !e.target.closest('#card-bubble, #hand-cards .card')) openCard(null);
 }, true);
 
-// Un appui sur une carte de la main ou sur un élément d'une fiche de joueur affiche l'explication
-// que la souris montre au survol (attribut title)
+// Un appui sur un élément d'une fiche de joueur affiche l'explication que la souris montre au
+// survol (attribut title)
 document.addEventListener('click', (e) => {
   if (lastPointerType !== 'touch') return;
-  const el = e.target.closest('#hand-cards .card[title], .player-info-card [title]');
+  const el = e.target.closest('.player-info-card [title]');
   if (!el) return;
   const rect = el.getBoundingClientRect();
   showTooltip($('tile-tooltip'), `<div class="tt-text">${escapeHtml(el.title)}</div>`, rect.left + rect.width / 2, rect.top + 14, true);
@@ -663,34 +665,54 @@ $('debug-pan').addEventListener('input', (e) => {
 
 // === Cartes ===
 
-// Carte : bandeau du type (ce qui compte pour former une main), nom, puis valeur (ce qui compte
-// pour acheter une case). `price` remplace la valeur par un prix dans les fenêtres d'achat.
-function cardElement(card, { price = '', isNew = false } = {}) {
+// Pouvoir qu'une carte joue seule, par famille : son nom est écrit au pied des cartes de la main
+const SOLO_POWER = Object.fromEntries(HAND_DEFINITIONS
+  .filter(h => h.requiredCards.length === 1 && h.requiredCards[0].count === 1)
+  .map(h => [h.requiredCards[0].type, h]));
+
+// Prix d'une parcelle achetée avec cette carte (c'est aussi la valeur qu'elle lui donne)
+const cardTileGP = card => RULES.baseTileCost + card.value * RULES.cardValueGP;
+
+// Carte : bandeau de la famille (ce qui compte pour jouer un pouvoir) et valeur en grand (ce qui
+// compte pour acheter une parcelle). `price` ajoute le prix de l'achat, dans les fenêtres d'achat.
+// `inHand` : carte de la main, qu'on touche pour ouvrir ses pouvoirs ; son pied est un bouton au
+// nom du pouvoir qu'elle joue seule.
+function cardElement(card, { price = '', isNew = false, inHand = false } = {}) {
   const placeable = card.type !== CardType.JOKER;
-  const tileGP = RULES.baseTileCost + card.value * RULES.cardValueGP;
   const el = document.createElement('div');
   el.className = `card type-${card.type}`;
   el.dataset.instanceId = card.instanceId;
-  el.title = placeable
-    ? `${card.description} Valeur ${card.value} : posée sur une case, elle la fait valoir ${gp(tileGP)} GP.`
-    : card.description;
+  if (inHand) {
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+  } else {
+    el.title = placeable
+      ? `${card.name}. ${CARD_TYPE_ROLES[card.type]} Posée sur une parcelle, elle la fait valoir ${gp(cardTileGP(card))} pièces.`
+      : `${card.name}. ${CARD_TYPE_ROLES[card.type]}`;
+  }
 
+  const body = placeable ? `<span class="card-value">${card.value}</span>` : `<span class="card-value none">${icon(CARD_TYPE_ICONS[card.type], 28)}</span>`;
   let foot;
-  if (price) foot = `<span class="card-foot-label">Prix</span><span class="card-value price">${price}</span>`;
-  else if (placeable) foot = `<span class="card-foot-label">Valeur</span><span class="card-value">${card.value}</span>`;
-  else foot = '<span class="card-foot-label">Sans valeur</span><span class="card-value none">—</span>';
+  let footClass = '';
+  if (inHand) {
+    foot = escapeHtml(SOLO_POWER[card.type]?.name || '');
+    footClass = ' power';
+  } else if (price) {
+    foot = `<span class="card-foot-label">Prix</span><span class="card-price">${price}</span>`;
+    footClass = ' priced';
+  } else foot = `<span class="card-foot-label">${placeable ? 'Valeur' : 'Sans valeur'}</span>`;
 
   el.innerHTML = `
     <div class="card-head">${icon(CARD_TYPE_ICONS[card.type])}<span class="card-type">${CARD_TYPE_LABELS[card.type] || card.type}</span></div>
-    <div class="card-name">${escapeHtml(card.name)}</div>
-    <div class="card-foot">${foot}</div>
+    <div class="card-body">${body}</div>
+    <div class="card-foot${footClass}">${foot}</div>
     <span class="card-check">${icon('check')}</span>
     ${isNew ? '<span class="card-new">Nouvelle</span>' : ''}
   `;
   return el;
 }
 
-// Puce du type de carte (icône de 7 px sur la couleur du type)
+// Puce de la famille de cartes (icône de 7 px sur la couleur de la famille)
 function typeChip(type) {
   return `<span class="type-chip ${type}" title="${CARD_TYPE_LABELS[type] || type}">${icon(CARD_TYPE_ICONS[type], 7)}</span>`;
 }
@@ -699,7 +721,7 @@ function requirementIcons(handDef) {
   return handDef.requiredCards.map(req => typeChip(req.type).repeat(req.count)).join('');
 }
 
-// « 1 Attaque », « 2 Magie + 1 Joker »…
+// « 1 Foudre », « 2 Élan », « 1 Foudre + 1 Élan + 1 Bouclier »…
 function requirementText(handDef) {
   return handDef.requiredCards.map(req => `${req.count} ${CARD_TYPE_LABELS[req.type] || req.type}`).join(' + ');
 }
@@ -713,14 +735,14 @@ function statusChips(game, player) {
     `<span class="p-chip ${kind}" title="${escapeHtml(title)}">${icon(iconName)}<span class="chip-text">${text}</span>${num !== '' ? `<span class="num">${num}</span>` : ''}</span>`,
   );
   if (player.stunned) chip('stun', 'bolt', 'Étourdi', 'Étourdi : passera son prochain tour');
-  if (player.confusedTurns > 0) chip('confuse', 'spiral', 'Confus', 'Confus : part au hasard aux intersections', player.confusedTurns);
-  if (player.gpProtector > 0) chip('shield', 'shield', 'Protégé', 'Protecteur GP : prochaine perte bloquée', player.gpProtector > 1 ? player.gpProtector : '');
+  if (player.confusedTurns > 0) chip('confuse', 'spiral', 'Confus', 'Confus : part au hasard aux croisements', player.confusedTurns);
+  if (player.gpProtector > 0) chip('shield', 'shield', 'Protégé', 'Bouclier : prochaine perte de pièces bloquée', player.gpProtector > 1 ? player.gpProtector : '');
   if (player.doubleTollTurns > 0) chip('toll', 'coin', 'Péage ×2', 'Péages doublés', player.doubleTollTurns);
-  if (player.justiceTurns > 0) chip('good', 'star', 'Justice', 'Captain Justice : +GP à chaque tour', player.justiceTurns);
-  if (player.darkTurns > 0) chip('bad', 'warn', 'Dark', 'Captain Dark : −GP à chaque tour', player.darkTurns);
+  if (player.starTurns > 0) chip('good', 'star', 'Bonne étoile', 'Bonne étoile : des pièces en plus à chaque tour', player.starTurns);
+  if (player.catTurns > 0) chip('bad', 'cat', 'Chat noir', 'Chat noir : des pièces en moins à chaque tour', player.catTurns);
   const cube = game.cubeOf(player.id);
-  if (cube) chip('cube', 'die', 'Prize Cube', `Sur un Prize Cube : il se brise et paie ${cube.accumulatedGP} GP ou plus dans ${cube.counter} pas`, `${cube.counter} pas`);
-  if (game.sparkyEffect && game.sparkyEffect.playerId === player.id) chip('stun', 'bolt', 'Sparky', 'Sparky vole des GP aux adversaires', game.sparkyEffect.turnsLeft);
+  if (cube) chip('cube', 'die', 'Tirelire', `Sur une Tirelire : elle se brise et paie ${cube.accumulatedGP} pièces ou plus dans ${cube.counter} pas`, `${cube.counter} pas`);
+  if (game.magpieEffect && game.magpieEffect.playerId === player.id) chip('good', 'gem', 'Pie voleuse', 'La pie voleuse prend des pièces aux adversaires', game.magpieEffect.turnsLeft);
   if (player.boosterPercent > RULES.boosterStart) chip('boost', 'boost', 'Booster', 'Multiplicateur du Booster', `${player.boosterPercent} %`);
   return chips.join('');
 }
@@ -790,7 +812,7 @@ $('players-list').addEventListener('click', (e) => {
   session?.log.ui(button.dataset.act, { playerId });
 });
 
-// Gain ou perte de GP : la fiche le montre un moment à la place de la fortune
+// Gain ou perte de pièces : la fiche le montre un moment à la place de la fortune
 const GAIN_MS = 1500;
 let gainTimer = null;
 function noteGains(game) {
@@ -835,11 +857,12 @@ function updateHUD(game) {
     if (viewer.eliminated) {
       handEl.innerHTML = '<span class="hand-note">Vous êtes en faillite : la partie continue sans vous.</span>';
     } else {
-      for (const card of viewer.hand) handEl.appendChild(cardElement(card));
+      for (const card of viewer.hand) handEl.appendChild(cardElement(card, { inHand: true }));
       if (viewer.hand.length === 0) handEl.innerHTML = '<span class="hand-note">Aucune carte en main.</span>';
     }
   }
   $('hand-count').textContent = viewer && !viewer.eliminated ? `${viewer.hand.length} / ${RULES.maxHandSize}` : '';
+  refreshHand(game);
 
   const gains = noteGains(game);
   const now = performance.now();
@@ -863,19 +886,19 @@ function updateHUD(game) {
     const progress = Math.max(0, Math.min(100, Math.round(net / game.gpGoal * 100)));
     const gain = gains[p.id];
     const fortune = gain && gain.until > now && gain.delta !== 0
-      ? `<span class="p-gain ${gain.delta > 0 ? 'up' : 'down'}">${gain.delta > 0 ? '+' : '−'}${gp(Math.abs(gain.delta))} GP</span>`
+      ? `<span class="p-gain ${gain.delta > 0 ? 'up' : 'down'}">${gain.delta > 0 ? '+' : '−'}${gp(Math.abs(gain.delta))} pièces</span>`
       : `<span class="label wide-only">Fortune</span><span class="p-fortune-num">${gp(net)} / ${gp(game.gpGoal)}</span>`;
     div.innerHTML = `
       <div class="p-head"><span class="p-name">${escapeHtml(p.name)}</span><span class="p-tags">${playerTags(game, p, isCurrent)}</span></div>
       <div class="p-body">
       ${p.eliminated ? `<div class="p-out">${icon('warn')}Faillite</div>` : `
         <div class="p-top">
-          <div class="p-money"><span class="p-gp">${gp(p.gp)}</span><span class="p-unit">GP<span class="wide-only"> en poche</span></span></div>
-          <div class="p-fortune" title="Fortune = GP en poche + valeur des cases : ${gp(net)} GP. Objectif : ${gp(game.gpGoal)} GP">${fortune}</div>
+          <div class="p-money"><span class="p-gp">${gp(p.gp)}</span><span class="p-unit">pièces<span class="wide-only"> en poche</span></span></div>
+          <div class="p-fortune" title="Fortune = pièces en poche + valeur des parcelles : ${gp(net)} pièces. Objectif : ${gp(game.gpGoal)} pièces">${fortune}</div>
         </div>
         <div class="p-progress"><div style="width:${progress}%"></div></div>
         <div class="p-stats">
-          <span class="p-stat" title="Cases possédées : ${ownedTiles}">${icon('tile')}<span>${ownedTiles}<span class="wide-only"> ${ownedTiles > 1 ? 'cases' : 'case'}</span></span></span>
+          <span class="p-stat" title="Parcelles possédées : ${ownedTiles}">${icon('tile')}<span>${ownedTiles}<span class="wide-only"> ${ownedTiles > 1 ? 'parcelles' : 'parcelle'}</span></span></span>
           <span class="p-stat" title="Cartes en main : ${p.hand.length}">${icon('card')}<span>${p.hand.length}<span class="wide-only"> ${p.hand.length > 1 ? 'cartes' : 'carte'}</span></span></span>
           <span class="p-cp-wrap" title="Checkpoints activés : ${cpDone.length ? cpDone.join(', ') : 'aucun'}. Les 4 donnent le bonus de tour."><span class="label">Checkpoints</span><span class="p-checkpoints">${checkpoints}</span></span>
         </div>
@@ -900,9 +923,9 @@ function addLogEntry(message, style) {
   log.scrollTop = log.scrollHeight;
 }
 
-// Montants en GP mis en avant dans un texte (échappé)
+// Montants en pièces mis en avant dans un texte (échappé)
 function highlightGP(text) {
-  return escapeHtml(text).replace(/([+−-]?\d[\d   ]*\s?GP)/g, '<b>$1</b>');
+  return escapeHtml(text).replace(/([+−-]?\d[\d   ]*\s?pièces?)/g, '<b>$1</b>');
 }
 
 // `emoji` : celui que donne le moteur (ou un nom d'icône) ; l'icône pixel du même sens s'affiche
@@ -977,11 +1000,11 @@ function sheetHead(iconName, title, { chip = 'var(--cc-or)', kicker = '', loss =
   </div>`;
 }
 
-// « En poche 936 GP → 686 GP »
+// « En poche 936 pièces → 686 pièces »
 function moneyLine(before, after, label = 'En poche') {
   const changes = after !== null && after !== before;
-  return `<div class="money-line">${icon('coin')}<span>${label}</span><span class="amount">${gp(before)}${changes ? '' : ' GP'}</span>`
-    + (changes ? `<span class="arrow-ic">${icon('arrow', 7)}</span><span class="amount ${after < 0 ? 'bad' : 'after'}">${gp(after)} GP</span>` : '')
+  return `<div class="money-line">${icon('coin')}<span>${label}</span><span class="amount">${gp(before)}${changes ? '' : ' pièces'}</span>`
+    + (changes ? `<span class="arrow-ic">${icon('arrow', 7)}</span><span class="amount ${after < 0 ? 'bad' : 'after'}">${gp(after)} pièces</span>` : '')
     + '</div>';
 }
 
@@ -991,7 +1014,7 @@ function zoneOf(game, tile) {
   return { name: def?.name || tile.zone, color: def?.color || 'var(--cc-zone-b)' };
 }
 
-// Encart d'une case : numéro, type, zone ; et, pour `player`, ses cases dans la zone
+// Encart d'une case : numéro, type, zone ; et, pour `player`, ses parcelles dans la zone
 function tilePlate(game, tile, player = null, { strip = '', extra = '' } = {}) {
   const zone = zoneOf(game, tile);
   let html = `<div class="info-plate">${strip}
@@ -1005,7 +1028,7 @@ function tilePlate(game, tile, player = null, { strip = '', extra = '' } = {}) {
       return `<i class="${cls}"></i>`;
     }).join('');
     html += `<div class="zone-own" style="--zc:${zone.color}"><span class="zone-squares">${squares}</span>
-      <span>Vous y possédez ${owned} case${owned > 1 ? 's' : ''} sur ${countTilesInZone(game.tiles, tile.zone)}</span></div>`;
+      <span>Vous y possédez ${owned} parcelle${owned > 1 ? 's' : ''} sur ${countTilesInZone(game.tiles, tile.zone)}</span></div>`;
   }
   return `${html}${extra}</div>`;
 }
@@ -1039,16 +1062,125 @@ function closeBanner() {
 
 function setActionButtons(request) {
   const rollBtn = $('btn-roll');
-  const handBtn = $('btn-play-hand');
   rollBtn.onclick = null;
-  handBtn.onclick = null;
   rollBtn.disabled = !request;
-  handBtn.disabled = !request || request.hands.length === 0;
   const dice = request ? request.diceCount : 1;
   $('roll-btn-title').textContent = dice > 1 ? `Lancer ${dice} dés` : 'Lancer le dé';
-  const hands = request ? request.hands.length : 0;
-  $('hand-btn-sub').textContent = !request ? '' : (hands > 0 ? `${hands} possible${hands > 1 ? 's' : ''}` : 'rien à jouer');
 }
+
+// === Main : toucher une carte ouvre la bulle des pouvoirs qu'elle permet ===
+
+// Carte dont la bulle est ouverte, et début de tour en attente de réponse sur cet appareil
+let openCardId = null;
+let turnAsk = null; // { request, game, player, finish }
+let bubbleHTML = '';
+const coarsePointer = window.matchMedia('(pointer: coarse)');
+
+function openCard(instanceId) {
+  openCardId = instanceId;
+  if (session) refreshHand(session.game);
+}
+
+// « Foudre 5 », « Foudre 5 et Élan 3 », « Foudre 2, Foudre 5 et Élan 3 »
+const listFr = items => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} et ${items[items.length - 1]}`);
+
+// Cartes dépensées pour ce pouvoir si on le joue depuis cette carte : les plus faibles, la carte
+// touchée prenant la place d'une carte de sa famille
+function cardsForPower(hand, handDef, card) {
+  const picked = selectCardsForHand(hand, handDef);
+  if (!picked || picked.includes(card)) return picked;
+  const swap = picked.find(c => c.type === card.type);
+  return picked.map(c => (c === swap ? card : c));
+}
+
+function cardBubbleHTML(card, viewer) {
+  const ask = turnAsk && turnAsk.request.playerId === viewer.id ? turnAsk : null;
+  const counts = {};
+  for (const c of viewer.hand) counts[c.type] = (counts[c.type] || 0) + 1;
+  const rows = HAND_DEFINITIONS.filter(h => h.requiredCards.some(req => req.type === card.type)).map((handDef) => {
+    const missing = handDef.requiredCards
+      .map(req => [req.type, req.count - (counts[req.type] || 0)])
+      .filter(([, n]) => n > 0)
+      .map(([type, n]) => (type === CardType.JOKER ? `${n} Joker${n > 1 ? 's' : ''}` : `${n} carte${n > 1 ? 's' : ''} ${CARD_TYPE_LABELS[type]}`));
+    const playable = !!ask && ask.request.hands.includes(handDef.type);
+    let note;
+    if (missing.length > 0) note = `Il manque ${listFr(missing)}.`;
+    else {
+      const others = cardsForPower(viewer.hand, handDef, card).filter(c => c !== card).map(c => c.name);
+      note = handDef.description + (others.length > 0 ? ` Avec ${listFr(others)}.` : '');
+    }
+    return `<button class="bubble-opt${missing.length > 0 ? ' missing' : ''}" data-hand="${handDef.type}"${playable ? '' : ' disabled'}>
+      <span class="hand-req">${requirementIcons(handDef)}</span>
+      <span class="txt"><b>${escapeHtml(handDef.name)}</b><small>${escapeHtml(note)}</small></span>
+      ${playable ? `<span class="chev">${icon('chev', 7)}</span>` : ''}</button>`;
+  }).join('');
+
+  let wait = '';
+  if (!ask) wait = 'Les pouvoirs se jouent au début de votre tour, avant de lancer le dé.';
+  else if (ask.request.hands.length === 0) wait = 'Vous avez déjà joué un pouvoir ce tour-ci.';
+  const keep = card.type === CardType.JOKER
+    ? 'Le Joker ne se pose pas sur une parcelle.'
+    : `Ou gardez-la : posée sur une parcelle libre, elle l'achète pour ${gp(cardTileGP(card))} pièces.`;
+  return `<div class="bubble-head">${typeChip(card.type)}<span class="bubble-title">${escapeHtml(card.name)}</span>
+      <button class="bubble-close" data-act="close" aria-label="Reposer la carte">${icon('close')}</button></div>
+    ${wait ? `<div class="bubble-wait">${wait}</div>` : ''}
+    ${rows}
+    <div class="bubble-keep">${keep}</div>`;
+}
+
+// Met la main et sa bulle en accord avec l'état du jeu (appelé à chaque rafraîchissement)
+function refreshHand(game) {
+  const handEl = $('hand-cards');
+  const bubble = $('card-bubble');
+  const viewerId = localPlayerId(game);
+  const viewer = viewerId === null ? null : game.players[viewerId];
+  const playable = turnAsk && viewer && turnAsk.request.playerId === viewer.id ? turnAsk.request.hands.length : 0;
+  handEl.classList.toggle('waiting', playable === 0);
+  $('hand-hint').textContent = playable > 0 ? `${coarsePointer.matches ? 'Touchez' : 'Cliquez sur'} une carte pour la jouer` : '';
+
+  const card = viewer && !viewer.eliminated ? viewer.hand.find(c => String(c.instanceId) === openCardId) : null;
+  if (!card) openCardId = null;
+  let openEl = null;
+  for (const el of handEl.querySelectorAll('.card')) {
+    const open = !!card && el.dataset.instanceId === openCardId;
+    el.classList.toggle('open', open);
+    el.setAttribute('aria-expanded', String(open));
+    if (open) openEl = el;
+  }
+  bubble.classList.toggle('hidden', !card);
+  const html = card ? cardBubbleHTML(card, viewer) : '';
+  // On ne réécrit la bulle que si elle change : un appui en cours garde sa cible
+  if (bubbleHTML !== html) {
+    bubbleHTML = html;
+    bubble.innerHTML = html;
+  }
+  // Grand écran : la bulle se place au-dessus de la carte touchée
+  if (openEl && !compactLayout.matches) {
+    const bar = $('hud-bottom').getBoundingClientRect();
+    const left = openEl.getBoundingClientRect().left - bar.left - 12;
+    bubble.style.left = `${Math.max(8, Math.min(left, bar.width - bubble.offsetWidth - 8))}px`;
+  } else bubble.style.left = '';
+}
+
+$('hand-cards').addEventListener('click', (e) => {
+  const el = e.target.closest('.card');
+  if (el) openCard(openCardId === el.dataset.instanceId ? null : el.dataset.instanceId);
+});
+$('hand-cards').addEventListener('keydown', (e) => {
+  if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.classList.contains('card')) return;
+  e.preventDefault();
+  e.target.click();
+});
+$('card-bubble').addEventListener('click', (e) => {
+  if (e.target.closest('[data-act=close]')) return openCard(null);
+  const opt = e.target.closest('.bubble-opt:not(:disabled)');
+  if (!opt || !turnAsk) return;
+  const { request, game, player, finish } = turnAsk;
+  const cardId = openCardId;
+  openCard(null);
+  openHandDetail(getHandDef(opt.dataset.hand), player, request, game, finish, cardId);
+});
+compactLayout.addEventListener('change', () => { if (session) refreshHand(session.game); });
 
 // Clic sur une case du plateau (vue 3D ou minimap) parmi `tileIds`
 function pickTile(tileIds, arrowsFrom = null) {
@@ -1093,15 +1225,19 @@ function upgradePreview(tile) {
 // Chaque fonction met en place l'interface d'une décision, appelle `finish(choix)` quand le
 // joueur a répondu, et retourne de quoi tout refermer.
 const ASKERS = {
-  // Début de tour : jouer une main, puis lancer
+  // Début de tour : jouer un pouvoir, puis lancer
   turn(request, game, finish) {
     const player = game.players[request.playerId];
     setActionButtons(request);
     $('btn-roll').onclick = () => finish({ action: 'roll' });
-    $('btn-play-hand').onclick = () => openHandList(player, request, game, finish);
+    turnAsk = { request, game, player, finish };
+    refreshHand(game);
     return () => {
+      turnAsk = null;
+      openCardId = null;
       setActionButtons(null);
       closeModal();
+      refreshHand(game);
     };
   },
 
@@ -1147,10 +1283,10 @@ const ASKERS = {
     const player = game.players[request.playerId];
     const tile = game.tiles[request.tileId];
     const content = openModal(`
-      ${sheetHead('tile', 'Acheter cette case ?', { chip: 'var(--cc-zone-e)' })}
+      ${sheetHead('tile', 'Acheter cette parcelle ?', { chip: 'var(--cc-zone-e)' })}
       ${tilePlate(game, tile, player)}
       <div class="sheet-section">
-        <div class="sheet-label"><span class="label">Carte à poser</span><span class="hint">Elle fixe le prix et la valeur de la case.</span></div>
+        <div class="sheet-label"><span class="label">Carte à poser</span><span class="hint">Elle fixe le prix et la valeur de la parcelle.</span></div>
         <div class="card-row" id="buy-cards"></div>
       </div>
       <div id="buy-money">${moneyLine(player.gp, null)}</div>
@@ -1176,14 +1312,14 @@ const ASKERS = {
       const el = cardElement(card, option ? { price: gp(option.cost) } : {});
       if (!option) {
         el.classList.add('unusable');
-        el.title = card.type === CardType.JOKER ? 'Un Joker ne se pose pas sur une case.' : 'Cette carte ne peut pas être posée ici.';
+        el.title = card.type === CardType.JOKER ? 'Un Joker ne se pose pas sur une parcelle.' : 'Cette carte ne peut pas être posée ici.';
       } else {
         el.addEventListener('click', () => {
           row.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
           el.classList.add('selected');
           selected = option;
           okBtn.disabled = false;
-          okBtn.textContent = `Acheter · ${gp(option.cost)} GP`;
+          okBtn.textContent = `Acheter · ${gp(option.cost)} pièces`;
           content.querySelector('#buy-money').innerHTML = moneyLine(player.gp, player.gp - option.cost);
           hydrateIcons(content);
         });
@@ -1200,18 +1336,18 @@ const ASKERS = {
     const tile = game.tiles[request.tileId];
     const after = upgradePreview(tile);
     const content = openModal(`
-      ${sheetHead('up', 'Améliorer cette case ?', { chip: 'var(--cc-succes)' })}
+      ${sheetHead('up', 'Améliorer cette parcelle ?', { chip: 'var(--cc-succes)' })}
       ${tilePlate(game, tile, null, {
         extra: `<div class="tile-line"><span class="label">Niveau</span><b>${request.level} → ${request.level + 1}</b>${levelPips(request.level, request.level + 1)}</div>`,
       })}
       <div class="info-plate well compare-rows">
-        <span class="k">Valeur</span><span class="v">${gp(tile.currentValue)}</span><span>${icon('arrow', 7)}</span><span class="v new">${gp(after.value)} GP</span>
-        <span class="k">Péage</span><span class="v">${gp(tile.tollValue)}</span><span>${icon('arrow', 7)}</span><span class="v new">${gp(after.toll)} GP</span>
+        <span class="k">Valeur</span><span class="v">${gp(tile.currentValue)}</span><span>${icon('arrow', 7)}</span><span class="v new">${gp(after.value)} pièces</span>
+        <span class="k">Péage</span><span class="v">${gp(tile.tollValue)}</span><span>${icon('arrow', 7)}</span><span class="v new">${gp(after.toll)} pièces</span>
       </div>
       ${moneyLine(player.gp, player.gp - request.cost)}
       <div class="sheet-actions">
         <button class="btn" data-act="skip">Passer</button>
-        <button class="btn btn-gold" data-act="ok">Améliorer · ${gp(request.cost)} GP</button>
+        <button class="btn btn-gold" data-act="ok">Améliorer · ${gp(request.cost)} pièces</button>
       </div>
     `);
     content.querySelector('[data-act=ok]').addEventListener('click', () => finish({ upgrade: true }));
@@ -1219,7 +1355,7 @@ const ASKERS = {
     return closeModal;
   },
 
-  // N'est demandé que si le joueur a de quoi racheter la case
+  // N'est demandé que si le joueur a de quoi racheter la parcelle
   toll(request, game, finish) {
     const player = game.players[request.playerId];
     const owner = game.players[request.ownerId];
@@ -1229,13 +1365,13 @@ const ASKERS = {
       ${sheetHead('coin', 'Péage !', { loss: true })}
       ${tilePlate(game, tile, null, { strip, extra: `<div class="tile-line">${levelPips(tile.level)}</div>` })}
       <div class="info-plate well">
-        <div class="big-amount"><span class="label">À payer à ${escapeHtml(owner.name)}</span><span class="num">${gp(request.toll)}<small> GP</small></span></div>
+        <div class="big-amount"><span class="label">À payer à ${escapeHtml(owner.name)}</span><span class="num">${gp(request.toll)}<small> pièces</small></span></div>
         ${moneyLine(player.gp, player.gp - request.toll)}
       </div>
-      <p class="hint">Racheter la case la ramène au niveau 1 et elle devient la vôtre.</p>
+      <p class="hint">Racheter la parcelle la ramène au niveau 1 et elle devient la vôtre.</p>
       <div class="sheet-actions">
-        <button class="btn" data-act="buyout">Racheter · ${gp(request.buyoutCost)} GP</button>
-        <button class="btn btn-gold" data-act="pay">Payer ${gp(request.toll)} GP</button>
+        <button class="btn" data-act="buyout">Racheter · ${gp(request.buyoutCost)} pièces</button>
+        <button class="btn btn-gold" data-act="pay">Payer ${gp(request.toll)} pièces</button>
       </div>
     `);
     content.querySelector('[data-act=pay]').addEventListener('click', () => finish({ action: 'pay' }));
@@ -1253,12 +1389,12 @@ const ASKERS = {
       <div class="card-row static" id="bonus-card"></div>
       ${tilePlate(game, tile, player)}
       <div class="info-plate well">
-        <div class="big-amount"><span class="label">Prix</span><span class="num" style="color:var(--cc-accent)">${gp(request.cost)}<small> GP</small></span></div>
+        <div class="big-amount"><span class="label">Prix</span><span class="num" style="color:var(--cc-accent)">${gp(request.cost)}<small> pièces</small></span></div>
         ${moneyLine(player.gp, player.gp - request.cost)}
       </div>
       <div class="sheet-actions">
         <button class="btn" data-act="skip">Passer</button>
-        <button class="btn btn-gold" data-act="ok">Acheter · ${gp(request.cost)} GP</button>
+        <button class="btn btn-gold" data-act="ok">Acheter · ${gp(request.cost)} pièces</button>
       </div>
     `);
     content.querySelector('#bonus-card').appendChild(cardElement(request.card));
@@ -1267,17 +1403,17 @@ const ASKERS = {
     return closeModal;
   },
 
-  // Une case à la fois : le moteur redemande tant que la dette n'est pas couverte
+  // Une parcelle à la fois : le moteur redemande tant que la dette n'est pas couverte
   forcedSale(request, game, finish) {
     const content = openModal(`
       ${sheetHead('warn', 'Vente forcée', { loss: true })}
-      <p>Il vous manque <b style="color:var(--cc-erreur)">${gp(request.debt)} GP</b> : choisissez une case à vendre. Elle part pour sa valeur.</p>
+      <p>Il vous manque <b style="color:var(--cc-erreur)">${gp(request.debt)} pièces</b> : choisissez une parcelle à vendre. Elle part pour sa valeur.</p>
       <div class="sheet-section">
         <div class="sheet-label"><span class="label">Vente choisie</span><span class="label" id="sale-count">0 / ${gp(request.debt)}</span></div>
         <div class="sale-gauge"><div id="sale-fill" style="width:0%"></div></div>
       </div>
       <div class="choice-list column" id="sale-tiles"></div>
-      <div class="sheet-actions"><button class="btn btn-gold" data-act="ok" disabled>Choisissez une case</button></div>
+      <div class="sheet-actions"><button class="btn btn-gold" data-act="ok" disabled>Choisissez une parcelle</button></div>
     `);
     const list = content.querySelector('#sale-tiles');
     const okBtn = content.querySelector('[data-act=ok]');
@@ -1292,7 +1428,7 @@ const ASKERS = {
         <span class="list-main"><strong>Case ${tile.id} · ${TILE_TYPE_NAMES[tile.type] || tile.type}</strong>
           <small>${zone ? escapeHtml(zone.name) : 'Sans zone'}</small></span>
         <span class="tag">Nv ${tile.level}</span>
-        <span class="list-side"><span class="num">${gp(tile.currentValue)}</span><span class="label">GP</span></span>`;
+        <span class="list-side"><span class="num">${gp(tile.currentValue)}</span><span class="label">pièces</span></span>`;
       btn.addEventListener('mouseenter', () => session?.renderer3d.focusTile(tile.id));
       btn.addEventListener('click', () => {
         chosen = tile;
@@ -1303,7 +1439,7 @@ const ASKERS = {
         content.querySelector('#sale-count').textContent = `${gp(tile.currentValue)} / ${gp(request.debt)}`;
         content.querySelector('#sale-fill').style.width = `${Math.min(100, Math.round(tile.currentValue / request.debt * 100))}%`;
         okBtn.disabled = false;
-        okBtn.textContent = `Vendre la case · ${gp(tile.currentValue)} GP`;
+        okBtn.textContent = `Vendre · ${gp(tile.currentValue)} pièces`;
         session?.renderer3d.focusTile(tile.id);
       });
       list.appendChild(btn);
@@ -1313,7 +1449,7 @@ const ASKERS = {
   },
 
   teleport(request, _game, finish) {
-    openBanner('Choisissez la case de destination', 'Keyblade Glider : touchez une case sur le plateau ou sur la carte.', { iconName: 'portal' });
+    openBanner('Choisissez où vous poser', 'Montgolfière : touchez une case sur le plateau ou sur la carte.', { iconName: 'portal' });
     pickTile(request.tileIds).then((tileId) => {
       if (tileId !== null) finish({ tileId });
     });
@@ -1323,11 +1459,11 @@ const ASKERS = {
     };
   },
 
-  pixieDust(request, game, finish) {
+  gust(request, game, finish) {
     const targets = request.targetIds.map(id => game.players[id]);
     const chooseTile = (target) => {
       closeModal();
-      openBanner(`Où envoyer ${target.name} ?`, 'Pixie Dust : touchez une case sur le plateau ou sur la carte.', { iconName: 'target' });
+      openBanner(`Où envoyer ${target.name} ?`, 'Bourrasque : touchez une case sur le plateau ou sur la carte.', { iconName: 'target' });
       pickTile(request.tileIds).then((tileId) => {
         if (tileId !== null) finish({ targetId: target.id, tileId });
       });
@@ -1337,11 +1473,11 @@ const ASKERS = {
       chooseTile(targets[0]);
     } else {
       const content = openModal(`
-        ${sheetHead('target', 'Quel adversaire déplacer ?', { chip: 'var(--cc-zone-a)', kicker: 'Pixie Dust' })}
-        <div class="choice-list" id="pixie-targets"></div>
+        ${sheetHead('target', 'Quel adversaire déplacer ?', { chip: 'var(--cc-zone-a)', kicker: 'Bourrasque' })}
+        <div class="choice-list" id="gust-targets"></div>
       `);
       for (const target of targets) {
-        content.querySelector('#pixie-targets').appendChild(opponentRow(target, () => chooseTile(target)));
+        content.querySelector('#gust-targets').appendChild(opponentRow(target, () => chooseTile(target)));
       }
     }
     return () => {
@@ -1352,7 +1488,7 @@ const ASKERS = {
   },
 };
 
-// Ligne d'un adversaire à choisir : couleur, nom, GP et position
+// Ligne d'un adversaire à choisir : couleur, nom, pièces et position
 function opponentRow(target, onClick) {
   const btn = document.createElement('button');
   btn.className = 'list-row';
@@ -1360,57 +1496,30 @@ function opponentRow(target, onClick) {
   btn.style.setProperty('--pc', target.color);
   btn.innerHTML = `<span class="list-swatch"></span>
     <span class="list-main"><strong></strong><small>Case ${target.position}${target.stunned ? ' · déjà étourdi' : ''}</small></span>
-    <span class="list-side"><span class="num">${gp(target.gp)}</span><span class="label">GP</span></span>`;
+    <span class="list-side"><span class="num">${gp(target.gp)}</span><span class="label">pièces</span></span>`;
   btn.querySelector('strong').textContent = target.name;
   btn.addEventListener('click', onClick);
   return btn;
 }
 
-// Liste des mains : celles qu'on peut jouer, puis, repliées, celles qui manquent de cartes
-function openHandList(player, request, game, finish) {
-  const content = openModal(`
-    ${sheetHead('hand', 'Jouer une main', { chip: 'var(--cc-icone-main)' })}
-    <div class="choice-list column" id="hand-list"></div>
-    <div class="sheet-actions"><button class="btn" data-act="cancel">Annuler</button></div>
-  `);
-  const list = content.querySelector('#hand-list');
-  const row = (handDef, enabled) => {
-    const btn = document.createElement('button');
-    btn.className = 'list-row';
-    btn.disabled = !enabled;
-    btn.innerHTML = `<span class="list-main"><strong>${escapeHtml(handDef.name)}</strong><small>${escapeHtml(handDef.description)}</small></span>
-      <span class="hand-req" title="${requirementText(handDef)}">${requirementIcons(handDef)}</span>${enabled ? `<span class="chev">${icon('chev', 7)}</span>` : ''}`;
-    if (enabled) btn.addEventListener('click', () => openHandDetail(handDef, player, request, game, finish));
-    return btn;
-  };
-  for (const handDef of request.hands.map(getHandDef)) list.appendChild(row(handDef, true));
-  const missing = HAND_DEFINITIONS.filter(h => !request.hands.includes(h.type));
-  if (missing.length > 0) {
-    const details = document.createElement('details');
-    details.className = 'unavailable';
-    details.innerHTML = `<summary>${icon('chev')}${missing.length} main${missing.length > 1 ? 's' : ''} indisponible${missing.length > 1 ? 's' : ''} · cartes manquantes</summary>`;
-    for (const handDef of missing) details.appendChild(row(handDef, false));
-    content.querySelector('.sheet-actions').before(details);
-  }
-  content.querySelector('[data-act=cancel]').addEventListener('click', closeModal);
-}
-
-// Détail d'une main : cartes consommées (modifiables) et cible éventuelle
-function openHandDetail(handDef, player, request, game, finish) {
+// Détail d'un pouvoir, ouvert depuis la bulle d'une carte : cartes dépensées (modifiables, celle
+// qu'on a touchée en fait partie) et cible éventuelle
+function openHandDetail(handDef, player, request, game, finish, cardId = null) {
   const opponents = game.opponentsOf(player);
   const candidates = player.hand.filter(c => handDef.requiredCards.some(req => req.type === c.type));
   const required = Object.fromEntries(handDef.requiredCards.map(req => [req.type, req.count]));
   const total = handDef.requiredCards.reduce((n, req) => n + req.count, 0);
   const hasChoice = candidates.length > total;
   const mainType = handDef.requiredCards[0]?.type;
-  const chipColor = { [CardType.ATTACK]: 'var(--cc-type-attaque)', [CardType.MAGIC]: 'var(--cc-type-magie)', [CardType.MISC]: 'var(--cc-type-divers)', [CardType.JOKER]: 'var(--cc-type-joker)' }[mainType];
+  const chipColor = { [CardType.BOLT]: 'var(--cc-type-foudre)', [CardType.DASH]: 'var(--cc-type-elan)', [CardType.SHIELD]: 'var(--cc-type-bouclier)', [CardType.JOKER]: 'var(--cc-type-joker)' }[mainType];
 
-  // Par défaut : les cartes les plus faibles, dans l'ordre où elles ont été choisies
-  let selected = selectCardsForHand(player.hand, handDef).map(c => c.instanceId);
+  // Par défaut : la carte touchée, complétée par les cartes les plus faibles
+  const touched = cardId === null ? null : player.hand.find(c => c.instanceId === cardId);
+  let selected = (touched ? cardsForPower(player.hand, handDef, touched) : selectCardsForHand(player.hand, handDef)).map(c => c.instanceId);
   let targetId = handDef.needsTarget && opponents.length === 1 ? opponents[0].id : null;
 
   const content = openModal(`
-    ${sheetHead(CARD_TYPE_ICONS[mainType] || 'hand', handDef.name, { chip: chipColor, kicker: 'Main' })}
+    ${sheetHead(CARD_TYPE_ICONS[mainType] || 'hand', handDef.name, { chip: chipColor, kicker: 'Pouvoir' })}
     <p>${escapeHtml(handDef.description)}</p>
     <div class="sheet-section">
       <div class="sheet-label"><span class="label">Cartes utilisées · ${requirementText(handDef)}</span>${hasChoice ? '<span class="hint">Touchez une carte pour changer.</span>' : ''}</div>
@@ -1439,7 +1548,7 @@ function openHandDetail(handDef, player, request, game, finish) {
     content.querySelectorAll('#hand-targets .list-row').forEach(btn => btn.classList.toggle('chosen', Number(btn.dataset.id) === targetId));
   };
 
-  // Toute la main est montrée : les cartes qui ne servent pas à cette main sont grisées
+  // Toute la main est montrée : les cartes qui ne servent pas à ce pouvoir sont grisées
   for (const card of player.hand) {
     const el = cardElement(card);
     const usable = candidates.includes(card);
@@ -1447,7 +1556,7 @@ function openHandDetail(handDef, player, request, game, finish) {
     else if (hasChoice) {
       el.addEventListener('click', () => {
         if (selected.includes(card.instanceId)) return;
-        // Remplace la plus ancienne carte choisie du même type
+        // Remplace la plus ancienne carte choisie de la même famille
         const sameType = selected.filter(id => player.hand.find(c => c.instanceId === id).type === card.type);
         if (sameType.length >= required[card.type]) selected = selected.filter(id => id !== sameType[0]);
         selected.push(card.instanceId);
@@ -1471,7 +1580,10 @@ function openHandDetail(handDef, player, request, game, finish) {
   okBtn.addEventListener('click', () => finish({
     action: 'hand', handType: handDef.type, targetId: targetId ?? undefined, cardIds: selected,
   }));
-  content.querySelector('[data-act=back]').addEventListener('click', () => openHandList(player, request, game, finish));
+  content.querySelector('[data-act=back]').addEventListener('click', () => {
+    closeModal();
+    openCard(cardId);
+  });
   refresh();
 }
 
@@ -1497,13 +1609,13 @@ function askDecision(request, game) {
 
 // Icône d'un message du moteur, d'après son contenu
 const MESSAGE_ICONS = [
-  [/Protecteur/, 'shield', 'var(--cc-effet-bouclier)'],
+  [/Bouclier/, 'shield', 'var(--cc-effet-bouclier)'],
   [/Dégâts/, 'warn', null],
   [/Booster/, 'boost', 'var(--cc-effet-booster)'],
-  [/Captain Dark/, 'warn', null],
-  [/Captain Justice/, 'star', 'var(--cc-succes)'],
-  [/Sparky|Gigawatt/, 'bolt', 'var(--cc-effet-etourdi)'],
-  [/Hunny|miel/, 'coin', 'var(--cc-or)'],
+  [/chat noir/i, 'cat', null],
+  [/bonne étoile/i, 'star', 'var(--cc-succes)'],
+  [/Pie voleuse/, 'gem', 'var(--cc-succes)'],
+  [/miel/i, 'coin', 'var(--cc-or)'],
 ];
 
 function showMessage(text) {
@@ -1519,11 +1631,11 @@ function showMessage(text) {
     };
     mine.cancelAsk = finish;
     const [, iconName, chip] = MESSAGE_ICONS.find(([re]) => re.test(text)) || [null, 'quest', 'var(--cc-zone-a)'];
-    const amount = text.match(/([+−-])\s?(\d[\d   ]*)\s?GP/);
+    const amount = text.match(/([+−-])\s?(\d[\d   ]*)\s?pièces?/);
     const down = amount && amount[1] !== '+';
     const content = openModal(`
       ${sheetHead(iconName, text, { chip: chip || undefined, loss: !chip })}
-      ${amount ? `<div class="msg-gain ${down ? 'down' : 'up'}">${icon('coin', 21)}${amount[1] === '-' ? '−' : amount[1]}${amount[2].trim()} GP</div>` : ''}
+      ${amount ? `<div class="msg-gain ${down ? 'down' : 'up'}">${icon('coin', 21)}${amount[1] === '-' ? '−' : amount[1]}${amount[2].trim()} pièces</div>` : ''}
       <div class="sheet-actions"><button class="btn btn-gold" data-act="ok">OK</button></div>
     `);
     content.querySelector('[data-act=ok]').addEventListener('click', finish);
@@ -1540,7 +1652,7 @@ function showVictory(game) {
   $('winner-tag').hidden = winner.isHuman;
   $('winner-reason').textContent = game.winReason === 'lastStanding'
     ? 'Dernier joueur en lice : tous les autres ont fait faillite.'
-    : `Objectif de ${gp(game.gpGoal)} GP atteint au tour ${game.turnNumber}.`;
+    : `Objectif de ${gp(game.gpGoal)} pièces atteint au tour ${game.turnNumber}.`;
 
   const scoresEl = $('final-scores');
   scoresEl.innerHTML = '';
@@ -1552,7 +1664,7 @@ function showVictory(game) {
       <span class="rank">${i + 1}</span>
       <span class="swatch"></span>
       <span class="name"></span>
-      <span class="score">${score.eliminated ? 'Faillite' : `${gp(score.netWorth)} GP`}</span>
+      <span class="score">${score.eliminated ? 'Faillite' : `${gp(score.netWorth)} pièces`}</span>
     `;
     row.querySelector('.name').textContent = score.name;
     scoresEl.appendChild(row);
@@ -1640,7 +1752,7 @@ function renderFortuneChart(game) {
     line.setAttribute('visibility', 'visible');
     const rows = game.players.map((p) => {
       const net = points[i].players.find(q => q.id === p.id)?.net ?? 0;
-      return `<span class="k"><span class="tt-swatch" style="--pc:${curveColor(p.color)}"></span> ${escapeHtml(p.name)}</span><span class="v num">${gp(net)} GP</span>`;
+      return `<span class="k"><span class="tt-swatch" style="--pc:${curveColor(p.color)}"></span> ${escapeHtml(p.name)}</span><span class="v num">${gp(net)} pièces</span>`;
     }).join('');
     showTooltip(tip, `<div class="tt-head plain"><span class="tt-title">Tour ${points[i].turn}</span></div><div class="tt-rows">${rows}</div>`, e.clientX, e.clientY, e.pointerType === 'touch');
   });
@@ -1697,7 +1809,7 @@ const ui = {
   animateCubeBreak(effect, ms) {
     return session ? session.renderer3d.animateCubeBreak(effect, ms) : Promise.resolve();
   },
-  // Annonce : qui joue quoi, avec quel effet. Si des cases changent de mains à distance, la caméra
+  // Annonce : qui joue quoi, avec quel effet. Si des parcelles changent de mains à distance, la caméra
   // s'y rend ensuite et le nouveau propriétaire y apparaît.
   async announce(event, ms, tileMs) {
     const mine = session;
@@ -1710,7 +1822,7 @@ const ui = {
     banner.style.setProperty('--announce-ms', `${ms}ms`);
     $('announce-icon').innerHTML = icon(iconForEmoji(event.icon), 28);
     const isHand = HAND_DEFINITIONS.some(h => h.name === event.title);
-    $('announce-who').textContent = isHand ? `${player.name} joue une main` : player.name;
+    $('announce-who').textContent = isHand ? `${player.name} joue un pouvoir` : player.name;
     $('announce-title').textContent = event.title;
     $('announce-text').textContent = event.text;
     // La jauge repart de plein à chaque annonce
@@ -2086,7 +2198,7 @@ function renderOnline() {
   } else {
     const info = lobby?.info;
     if (info) {
-      const rows = [['Plateau', info.plateau], ['Objectif', `${gp(info.objectif)} GP`], ['Joueurs IA', String(info.ia)]];
+      const rows = [['Plateau', info.plateau], ['Objectif', `${gp(info.objectif)} pièces`], ['Joueurs IA', String(info.ia)]];
       $('lobby-host-rows').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`).join('');
     }
     $('lobby-info').textContent = lobby ? 'L\'hôte choisit les réglages et lance la partie.' : '';
@@ -2317,12 +2429,12 @@ const BUILDER_ELEMENTS = {
   blueCheckpoint: ['CP bleu', 'Un seul checkpoint par couleur.'],
   yellowCheckpoint: ['CP jaune', 'Un seul checkpoint par couleur.'],
   greenCheckpoint: ['CP vert', 'Un seul checkpoint par couleur.'],
-  dice: ['Prize Cube', 'Départ de la piste de dégâts.'],
-  damagePanel: ['Dégâts', 'Case de la piste du Prize Cube.'],
+  dice: ['Tirelire', 'Départ de la piste de dégâts.'],
+  damagePanel: ['Dégâts', 'Case de la piste de la Tirelire.'],
   horizontalTeleporter: ['Télép. horiz.', 'Relie deux cases sur une même ligne.'],
   verticalTeleporter: ['Télép. vert.', 'Relie deux cases sur une même colonne.'],
   bonusPanel: ['Bonus', 'Case qui porte déjà une carte.'],
-  commandPanel: ['Commande', 'Case à acheter : choisissez sa zone dessous.'],
+  commandPanel: ['Parcelle', 'Case à acheter : choisissez sa zone dessous.'],
   gpBoosterPanel: ['Booster', 'Son pourcentage monte à chaque passage.'],
   specialPanel: ['Événement', 'Tire un événement au hasard.'],
   startPanel: ['Départ', 'Une seule case Départ par plateau.'],
@@ -2364,7 +2476,7 @@ function initBuilderControls() {
   select.addEventListener('change', syncPalette);
   syncPalette();
 
-  // Zones des cases commande
+  // Zones des parcelles
   const zoneSelect = $('builder-zone');
   const zones = $('builder-zones');
   for (const option of zoneSelect.options) {

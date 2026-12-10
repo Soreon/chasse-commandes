@@ -7,7 +7,7 @@
 //     sa ligne du haut (les reflets) celle du rebord ;
 //   - l'intérieur est le dessin : la couleur la plus présente sur son pourtour est le fond,
 //     les autres couleurs forment le motif, les pixels transparents un emplacement en creux
-//     (là où apparaît la couleur du propriétaire d'une case commande).
+//     (là où apparaît la couleur du propriétaire d'une parcelle).
 
 const MAX_ART_SIZE = 32;      // au-delà, ce n'est plus du pixel art exploitable
 const SAME_COLOR_DISTANCE = 60;

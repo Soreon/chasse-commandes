@@ -1,10 +1,10 @@
 // Analyse d'un journal de partie (fichier téléchargé depuis le jeu, ou produit par la simulation).
 //
-//   npm run journal -- partie.json              résumé : partie, joueurs, GP par origine, technique
+//   npm run journal -- partie.json              résumé : partie, joueurs, pièces par origine, technique
 //   npm run journal -- partie.json --replay     rejoue la partie et vérifie qu'elle se déroule à l'identique
 //   npm run journal -- partie.json --turn 12    tout ce qui s'est passé au tour 12, dans l'ordre
 //   npm run journal -- partie.json --errors     erreurs et images figées, avec leur contexte
-//   npm run journal -- partie.json --player 1   mouvements de GP et décisions d'un joueur
+//   npm run journal -- partie.json --player 1   mouvements de pièces et décisions d'un joueur
 
 import { readFileSync } from 'node:fs';
 import { replayJournal } from '../js/engine/replay.js';
@@ -47,11 +47,11 @@ const ofType = type => entries.filter(e => e.type === type);
 function describe(entry) {
   switch (entry.type) {
     case 'turn':
-      return `── début du tour de ${nameOf(entry.players[entry.current].id)} : ${entry.players.map(p => `${p.name} ${fmt(p.gp)} GP (fortune ${fmt(p.net)}, case ${p.position})`).join(' | ')}`;
+      return `── début du tour de ${nameOf(entry.players[entry.current].id)} : ${entry.players.map(p => `${p.name} ${fmt(p.gp)} pièces (fortune ${fmt(p.net)}, case ${p.position})`).join(' | ')}`;
     case 'request': {
       const r = entry.request;
       if (r.kind === 'decision') return `? décision « ${r.type} » demandée à ${nameOf(r.playerId)}${r.stepsRemaining ? ` (${r.stepsRemaining} pas restants)` : ''}`;
-      if (r.type === 'move') return `  déplacement de ${nameOf(r.playerId)} : case ${r.from} → ${r.to}${r.cubeId !== null && r.cubeId !== undefined ? ' (sur un Prize Cube)' : ''}`;
+      if (r.type === 'move') return `  déplacement de ${nameOf(r.playerId)} : case ${r.from} → ${r.to}${r.cubeId !== null && r.cubeId !== undefined ? ' (sur une Tirelire)' : ''}`;
       if (r.type === 'dice') return `  dés de ${nameOf(r.playerId)} : ${r.rolls.join(' + ')}`;
       return `  effet « ${r.type} »${r.playerId !== undefined ? ` (${nameOf(r.playerId)})` : ''}`;
     }
@@ -60,7 +60,7 @@ function describe(entry) {
     case 'log':
       return `  « ${entry.message} »`;
     case 'gp':
-      return `  GP ${nameOf(entry.playerId)} ${entry.amount >= 0 ? '+' : ''}${fmt(entry.amount)} (${entry.source}) → ${fmt(entry.gp)}`;
+      return `  pièces ${nameOf(entry.playerId)} ${entry.amount >= 0 ? '+' : ''}${fmt(entry.amount)} (${entry.source}) → ${fmt(entry.gp)}`;
     case 'announce':
       return `  annonce : ${nameOf(entry.playerId)} — ${entry.title} : ${entry.text}`;
     case 'notif':
@@ -113,7 +113,7 @@ if (option('errors')) {
 // --- Un joueur ---
 if (valueOf('player') !== null) {
   const id = Number(valueOf('player'));
-  console.log(`${nameOf(id)} : décisions et mouvements de GP\n`);
+  console.log(`${nameOf(id)} : décisions et mouvements de pièces\n`);
   for (const entry of entries) {
     if ((entry.type === 'gp' || entry.type === 'choice' || entry.type === 'announce') && entry.playerId === id) console.log(line(entry));
   }
@@ -123,7 +123,7 @@ if (valueOf('player') !== null) {
 // --- Résumé ---
 const last = entries[entries.length - 1];
 const end = ofType('end')[0];
-console.log(`Journal : plateau ${setup.boardName}, graine ${setup.seed}, objectif ${fmt(setup.gpGoal)} GP${meta.restore ? ' (partie reprise depuis une sauvegarde)' : ''}`);
+console.log(`Journal : plateau ${setup.boardName}, graine ${setup.seed}, objectif ${fmt(setup.gpGoal)} pièces${meta.restore ? ' (partie reprise depuis une sauvegarde)' : ''}`);
 console.log(`Joueurs : ${players.map(p => `${p.name} (${p.isHuman ? 'humain' : 'IA'})`).join(', ')}`);
 if (meta.startedAt) console.log(`Commencée le ${meta.startedAt.replace('T', ' à ').slice(0, 22)}`);
 console.log(`${entries.length} entrées, ${last ? last.turn : 0} tours${last && last.t ? `, ${Math.round(last.t / 60000)} min ${Math.round((last.t % 60000) / 1000)} s de jeu` : ''}`);
@@ -152,11 +152,11 @@ for (let id = 0; id < players.length; id++) {
   });
   const state = finalState ? finalState.players[id] : null;
   const owned = finalState ? finalState.tiles.filter(t => t.owner === id).length : 0;
-  console.log(`  ${nameOf(id).padEnd(12)} ${state ? `${fmt(state.gp).padStart(7)} GP, fortune ${fmt(state.net).padStart(7)}, ${owned} case(s)${state.eliminated ? ', en faillite' : ''}` : ''}`
+  console.log(`  ${nameOf(id).padEnd(12)} ${state ? `${fmt(state.gp).padStart(7)} pièces, fortune ${fmt(state.net).padStart(7)}, ${owned} parcelle(s)${state.eliminated ? ', en faillite' : ''}` : ''}`
     + ` | ${choices.length} décisions${delays.some(d => d > 0) ? `, réflexion médiane ${seconds(median(delays))}, max ${seconds(Math.max(...delays))}` : ''}`);
 }
 
-// GP par origine et par joueur
+// Pièces par origine et par joueur
 const sources = [...new Set(ofType('gp').map(e => e.source))].sort();
 if (sources.length > 0) {
   console.log('\nGP par origine');

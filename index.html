@@ -9,7 +9,8 @@
   <link rel="icon" href="images/dice.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;600;700&family=Rubik:wght@500;600;700&display=swap">
+  <link rel="preload" href="fonts/jersey15.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&display=swap">
   <link rel="stylesheet" href="css/biseau-variables.css">
   <link rel="stylesheet" href="css/style.css">
   <script type="importmap">
@@ -48,7 +49,7 @@
       </svg>
       <div class="menu-kicker">Jeu de plateau</div>
       <h1 class="game-title">Chasse-Commandes</h1>
-      <p class="menu-tagline">Achetez des cases, encaissez les péages, bouclez le tour avant les autres.</p>
+      <p class="menu-tagline">Achetez des parcelles, encaissez les péages, bouclez le tour avant les autres.</p>
       <nav class="menu-options" aria-label="Menu principal">
         <button id="btn-resume" class="menu-row gold" hidden>
           <span class="menu-ico" data-icon="play" data-size="21"></span>
@@ -90,7 +91,7 @@
       <div class="form-body">
         <div class="field">
           <div class="field-head"><label class="label" for="player-name">Nom du joueur</label><span class="label" id="player-name-count"></span></div>
-          <input type="text" id="player-name" class="input" value="Ventus" maxlength="12" autocomplete="nickname">
+          <input type="text" id="player-name" class="input" value="Camille" maxlength="12" autocomplete="nickname">
         </div>
         <div class="field">
           <span class="label" id="opponent-count-label">Adversaires IA</span>
@@ -101,13 +102,13 @@
           <div class="segmented" data-select="opponent-count" aria-labelledby="opponent-count-label"></div>
         </div>
         <div class="field">
-          <span class="label" id="gp-goal-label">Objectif de fortune</span>
+          <span class="label" id="gp-goal-label">Objectif de fortune, en pièces</span>
           <select id="gp-goal" class="sr-select" aria-labelledby="gp-goal-label">
-            <option value="5000" data-short="5 000">5 000 GP</option>
-            <option value="7500" data-short="7 500" selected>7 500 GP</option>
-            <option value="10000" data-short="10 000">10 000 GP</option>
+            <option value="5000" data-short="5 000">5 000 pièces</option>
+            <option value="7500" data-short="7 500" selected>7 500 pièces</option>
+            <option value="10000" data-short="10 000">10 000 pièces</option>
           </select>
-          <div class="segmented" data-select="gp-goal" data-unit="GP" aria-labelledby="gp-goal-label"></div>
+          <div class="segmented" data-select="gp-goal" aria-labelledby="gp-goal-label"></div>
         </div>
         <div class="field">
           <label class="label" for="board-select">Plateau</label>
@@ -171,15 +172,15 @@
               <div class="select-wrap"><select id="online-board" class="input"></select><span class="select-caret" data-icon="caret"></span></div>
             </div>
             <div class="field">
-              <span class="label" id="online-goal-label">Objectif (GP)</span>
+              <span class="label" id="online-goal-label">Objectif, en pièces</span>
               <select id="online-goal" class="sr-select" aria-labelledby="online-goal-label">
-                <option value="3000" data-short="3 000">3 000 GP (partie courte)</option>
-                <option value="5000" data-short="5 000">5 000 GP</option>
-                <option value="7500" data-short="7 500" selected>7 500 GP</option>
-                <option value="10000" data-short="10 000">10 000 GP</option>
+                <option value="3000" data-short="3 000">3 000 pièces (partie courte)</option>
+                <option value="5000" data-short="5 000">5 000 pièces</option>
+                <option value="7500" data-short="7 500" selected>7 500 pièces</option>
+                <option value="10000" data-short="10 000">10 000 pièces</option>
               </select>
               <div class="segmented" data-select="online-goal" aria-labelledby="online-goal-label"></div>
-              <p class="hint" id="online-goal-hint">3 000 GP : partie courte.</p>
+              <p class="hint" id="online-goal-hint">3 000 pièces : partie courte.</p>
             </div>
             <div class="field">
               <span class="label" id="online-ai-label">Joueurs IA</span>
@@ -243,7 +244,7 @@
         <span id="turn-dot"></span>
         <span id="turn-who"></span>
       </div>
-      <div id="gp-goal-display"><span class="label">Objectif</span><span class="goal-num"><span id="goal-value">7 500</span> GP</span></div>
+      <div id="gp-goal-display" title="Fortune à atteindre, en pièces"><span class="label">Objectif</span><span class="goal-num"><span id="goal-value">7 500</span></span></div>
     </div>
 
     <!-- Plateau -->
@@ -275,7 +276,7 @@
         <div id="choice-buttons"></div>
       </div>
 
-      <!-- Annonce d'un événement (main jouée, case capturée…) -->
+      <!-- Annonce d'un événement (pouvoir joué, parcelle capturée…) -->
       <div id="announce-banner" class="hidden">
         <div class="banner-head">
           <div id="announce-icon" class="title-chip big"></div>
@@ -297,25 +298,23 @@
         <div id="log-entries"></div>
       </div>
 
-      <!-- Fenêtre de décision (achat, péage, main de cartes…) -->
+      <!-- Fenêtre de décision (achat, péage, pouvoir…) -->
       <div id="modal-overlay" class="overlay hidden">
         <div class="overlay-content sheet" id="modal-content"></div>
       </div>
     </div>
 
-    <!-- Barre du bas : main du joueur et actions -->
+    <!-- Barre du bas : cartes du joueur et actions -->
     <div id="hud-bottom">
       <div id="player-hand">
-        <div class="hand-label"><span class="label">Votre main</span><span id="hand-count"></span></div>
+        <div class="hand-label"><span class="label">Vos cartes</span><span id="hand-count"></span><span id="hand-hint"></span></div>
         <div id="hand-cards"></div>
+        <!-- Bulle d'une carte touchée : les pouvoirs qu'elle permet -->
+        <div id="card-bubble" class="hidden"></div>
       </div>
       <div id="action-panel">
         <div id="action-status"></div>
         <div class="action-row">
-          <button id="btn-play-hand" class="action-btn hand-btn" disabled>
-            <span class="action-title"><span class="hand-ico" data-icon="hand"></span>Jouer une main</span>
-            <span class="action-sub" id="hand-btn-sub"></span>
-          </button>
           <button id="btn-roll" class="action-btn roll-btn" disabled>
             <span class="action-ico" data-icon="die" data-size="21"></span>
             <span class="action-title" id="roll-btn-title">Lancer le dé</span>
@@ -389,7 +388,7 @@
               <option value="greenCheckpoint">Checkpoint vert</option>
             </optgroup>
             <optgroup label="Piste de dégâts">
-              <option value="dice">Prize Cube (départ)</option>
+              <option value="dice">Tirelire (départ)</option>
               <option value="damagePanel">Case de dégâts</option>
             </optgroup>
             <optgroup label="Téléporteurs">
@@ -397,8 +396,8 @@
               <option value="verticalTeleporter">Téléporteur vertical</option>
             </optgroup>
             <option value="bonusPanel">Bonus</option>
-            <option value="commandPanel">Commande</option>
-            <option value="gpBoosterPanel">GP Booster</option>
+            <option value="commandPanel">Parcelle</option>
+            <option value="gpBoosterPanel">Booster</option>
             <option value="specialPanel">Événement</option>
             <option value="startPanel">Départ</option>
           </select>
@@ -406,7 +405,7 @@
         </div>
 
         <div class="builder-field">
-          <span class="label" id="builder-zone-label">Zone des cases commande</span>
+          <span class="label" id="builder-zone-label">Zone des parcelles</span>
           <select id="builder-zone" class="sr-select" aria-labelledby="builder-zone-label">
             <option value="">Aucune</option>
             <option value="A">Zone A</option>
@@ -485,45 +484,65 @@
       <div class="form-body rules-text">
         <section class="plate">
           <h3><span class="title-chip" style="--chip:var(--cc-type-joker)" data-icon="flag"></span>Objectif</h3>
-          <p>Atteignez l'objectif de fortune (GP en poche + valeur de vos cases), puis passez ou arrêtez-vous sur la case Départ pour gagner !</p>
+          <p>Atteignez l'objectif de fortune (vos pièces en poche + la valeur de vos parcelles), puis passez ou arrêtez-vous sur la case Départ pour gagner !</p>
         </section>
         <section class="plate">
           <h3><span class="title-chip" style="--chip:var(--cc-zone-c)" data-icon="die"></span>Tour de jeu</h3>
           <ol class="rules-steps">
-            <li>Jouez une main de cartes si vous le souhaitez : une combinaison de cartes pour un effet spécial.</li>
-            <li>Lancez le dé et déplacez-vous. Aux intersections, choisissez la flèche de votre choix.</li>
+            <li>Jouez un pouvoir si vous le souhaitez, en touchant une de vos cartes : des cartes dépensées contre un effet spécial.</li>
+            <li>Lancez le dé et déplacez-vous. Aux croisements, choisissez votre direction.</li>
             <li>Résolvez la case d'arrivée.</li>
           </ol>
         </section>
         <section class="plate">
-          <h3><span class="title-chip" style="--chip:var(--cc-icone-main)" data-icon="hand"></span>Mains de cartes</h3>
+          <h3><span class="title-chip" style="--chip:var(--cc-icone-pouvoir)" data-icon="hand"></span>Cartes et pouvoirs</h3>
+          <p>Une carte a une <strong>famille</strong> et une <strong>valeur</strong>. Elle sert à l'une de ces deux choses :</p>
+          <ul class="rules-steps">
+            <li><strong>Acheter une parcelle</strong> en la posant dessus (sauf un Joker) : plus sa valeur est haute, plus la parcelle vaut cher et rapporte.</li>
+            <li><strong>Jouer un pouvoir</strong> au début de votre tour, en touchant la carte : seule sa famille compte, et la carte est dépensée.</li>
+          </ul>
+          <p class="rules-legend"><span class="type-chip bolt" data-icon="bolt" data-size="7"></span><strong>Foudre</strong> gêne les adversaires</p>
           <div class="rules-hands">
-            <div class="rules-hand"><span class="req"><span class="type-chip attack" data-icon="sword" data-size="7"></span></span><p><strong>Stun</strong> un adversaire passe son prochain tour.</p></div>
-            <div class="rules-hand"><span class="req"><span class="type-chip magic" data-icon="magic" data-size="7"></span></span><p><strong>Double Dé</strong> lance 2 dés (2 à 12 cases).</p></div>
-            <div class="rules-hand"><span class="req"><span class="type-chip misc" data-icon="star" data-size="7"></span></span><p><strong>Protecteur GP</strong> bloque la prochaine perte de GP.</p></div>
-            <div class="rules-hand"><span class="req"><span class="type-chip attack" data-icon="sword" data-size="7"></span><span class="type-chip attack" data-icon="sword" data-size="7"></span></span><p><strong>Navigateur</strong> toutes les directions sont permises ce tour, demi-tour compris.</p></div>
-            <div class="rules-hand"><span class="req"><span class="type-chip magic" data-icon="magic" data-size="7"></span><span class="type-chip magic" data-icon="magic" data-size="7"></span></span><p><strong>Triple Dé</strong> lance 3 dés (3 à 18 cases).</p></div>
-            <div class="rules-hand"><span class="req"><span class="type-chip misc" data-icon="star" data-size="7"></span><span class="type-chip misc" data-icon="star" data-size="7"></span></span><p><strong>Confusion</strong> les adversaires partent au hasard aux intersections pendant 3 tours.</p></div>
-            <div class="rules-hand"><span class="req"><span class="type-chip attack" data-icon="sword" data-size="7"></span><span class="type-chip attack" data-icon="sword" data-size="7"></span><span class="type-chip attack" data-icon="sword" data-size="7"></span></span><p><strong>Double Péage</strong> vos péages sont doublés pendant 5 tours.</p></div>
-            <div class="rules-hand"><span class="req"><span class="type-chip attack" data-icon="sword" data-size="7"></span><span class="type-chip magic" data-icon="magic" data-size="7"></span><span class="type-chip misc" data-icon="star" data-size="7"></span></span><p><strong>Aimant GP</strong> rapporte des GP pour chaque case adverse.</p></div>
-            <div class="rules-hand"><span class="req"><span class="type-chip joker" data-icon="crown" data-size="7"></span></span><p><strong>Fortune du Joker</strong> un effet au hasard, ou la capture d'une case libre.</p></div>
-            <div class="rules-hand"><span class="req"><span class="type-chip joker" data-icon="crown" data-size="7"></span><span class="type-chip joker" data-icon="crown" data-size="7"></span><span class="type-chip joker" data-icon="crown" data-size="7"></span></span><p><strong>Chance Dorée</strong> un effet puissant au hasard, ou la capture d'une zone entière !</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip bolt" data-icon="bolt" data-size="7"></span></span><p><strong>Étourdir</strong> un adversaire passe son prochain tour.</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip bolt" data-icon="bolt" data-size="7"></span><span class="type-chip bolt" data-icon="bolt" data-size="7"></span></span><p><strong>Confusion</strong> les adversaires partent au hasard aux croisements pendant 3 tours.</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip bolt" data-icon="bolt" data-size="7"></span><span class="type-chip bolt" data-icon="bolt" data-size="7"></span><span class="type-chip bolt" data-icon="bolt" data-size="7"></span></span><p><strong>Péage ×2</strong> vos péages sont doublés pendant 5 tours.</p></div>
           </div>
-          <p class="hint rules-legend"><span class="type-chip attack" data-icon="sword" data-size="7"></span>Attaque <span class="type-chip magic" data-icon="magic" data-size="7"></span>Magie <span class="type-chip misc" data-icon="star" data-size="7"></span>Divers <span class="type-chip joker" data-icon="crown" data-size="7"></span>Joker</p>
+          <p class="rules-legend"><span class="type-chip dash" data-icon="speed" data-size="7"></span><strong>Élan</strong> fait avancer plus loin</p>
+          <div class="rules-hands">
+            <div class="rules-hand"><span class="req"><span class="type-chip dash" data-icon="speed" data-size="7"></span></span><p><strong>2 dés</strong> lancez 2 dés (2 à 12 cases).</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip dash" data-icon="speed" data-size="7"></span><span class="type-chip dash" data-icon="speed" data-size="7"></span></span><p><strong>3 dés</strong> lancez 3 dés (3 à 18 cases).</p></div>
+          </div>
+          <p class="rules-legend"><span class="type-chip shield" data-icon="shield" data-size="7"></span><strong>Bouclier</strong> protège et laisse choisir sa route</p>
+          <div class="rules-hands">
+            <div class="rules-hand"><span class="req"><span class="type-chip shield" data-icon="shield" data-size="7"></span></span><p><strong>Bouclier</strong> bloque votre prochaine perte de pièces (péage, dégâts…).</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip shield" data-icon="shield" data-size="7"></span><span class="type-chip shield" data-icon="shield" data-size="7"></span></span><p><strong>Boussole</strong> ce tour, toutes les directions sont permises, demi-tour compris.</p></div>
+          </div>
+          <p class="rules-legend"><span class="type-chip joker" data-icon="crown" data-size="7"></span><strong>Joker</strong> tente la chance</p>
+          <div class="rules-hands">
+            <div class="rules-hand"><span class="req"><span class="type-chip joker" data-icon="crown" data-size="7"></span></span><p><strong>Roulette</strong> un effet au hasard, ou la capture d'une parcelle libre.</p></div>
+            <div class="rules-hand"><span class="req"><span class="type-chip joker" data-icon="crown" data-size="7"></span><span class="type-chip joker" data-icon="crown" data-size="7"></span><span class="type-chip joker" data-icon="crown" data-size="7"></span></span><p><strong>Jackpot</strong> un effet puissant au hasard, ou la capture d'une zone entière !</p></div>
+          </div>
+          <p class="rules-legend"><span class="type-chip bolt" data-icon="bolt" data-size="7"></span><span class="type-chip dash" data-icon="speed" data-size="7"></span><span class="type-chip shield" data-icon="shield" data-size="7"></span><strong>Une de chaque</strong> </p>
+          <div class="rules-hands">
+            <div class="rules-hand"><span class="req"><span class="type-chip bolt" data-icon="bolt" data-size="7"></span><span class="type-chip dash" data-icon="speed" data-size="7"></span><span class="type-chip shield" data-icon="shield" data-size="7"></span></span><p><strong>Aimant</strong> rapporte des pièces pour chaque parcelle adverse.</p></div>
+          </div>
         </section>
         <section class="plate">
           <h3><span class="title-chip" style="--chip:var(--cc-zone-e)" data-icon="tile"></span>Cases</h3>
           <dl class="rules-defs">
-            <dt><span data-icon="arrow"></span>Départ</dt><dd>Bonus de GP. Après les 4 checkpoints, bonus de tour et main complétée.</dd>
-            <dt><span data-icon="tile"></span>Commande</dt><dd>Achetez-la en y posant une carte. Son prix et sa valeur dépendent de la carte posée. Les cases sont groupées en zones.</dd>
-            <dt><span data-icon="flag"></span>Checkpoint</dt><dd>+300 GP et +1 carte. Les 4 sont à activer pour le bonus de tour.</dd>
-            <dt><span data-icon="gem"></span>Bonus</dt><dd>Une case qui porte déjà une carte. Achetez-la sans dépenser de carte de votre main : elle devient la vôtre, comme une case commande.</dd>
+            <dt><span data-icon="arrow"></span>Départ</dt><dd>Des pièces à chaque passage. Après les 4 checkpoints : bonus de tour, et votre main de cartes est complétée.</dd>
+            <dt><span data-icon="tile"></span>Parcelle</dt><dd>Achetez-la en y posant une carte : son prix et sa valeur en dépendent. Les adversaires qui s'y arrêtent vous paient un péage. Les parcelles sont groupées en zones.</dd>
+            <dt><span data-icon="flag"></span>Checkpoint</dt><dd>+300 pièces et +1 carte. Les 4 sont à activer pour le bonus de tour.</dd>
+            <dt><span data-icon="gem"></span>Bonus</dt><dd>Une case qui porte déjà une carte. Achetez-la sans dépenser de carte : elle devient la vôtre, comme une parcelle.</dd>
             <dt><span data-icon="boost"></span>Booster</dt><dd>Le pourcentage monte à chaque passage et se déclenche quand on s'y arrête.</dd>
+            <dt><span data-icon="warn"></span>Dégâts</dt><dd>S'y arrêter coûte des pièces, sauf à qui se tient sur la Tirelire.</dd>
+            <dt><span data-icon="die"></span>Tirelire</dt><dd>Elle attend au début d'une piste de dégâts. Montez dessus : elle se remplit à chaque pas, puis se brise et vous verse ses pièces.</dd>
+            <dt><span data-icon="quest"></span>Événement</dt><dd>Chaque plateau a le sien : montgolfière, jour de marché, pie voleuse… Parfois une bonne étoile ou un chat noir vous suit quelques tours.</dd>
           </dl>
         </section>
         <section class="plate">
           <h3><span class="title-chip" style="--chip:var(--cc-zone-a)" data-icon="grid"></span>Zones et monopoles</h3>
-          <p>Posséder plusieurs cases d'une même zone augmente leur valeur.</p>
+          <p>Posséder plusieurs parcelles d'une même zone augmente leur valeur.</p>
           <p>Posséder <strong>toute</strong> une zone donne un bonus d'exclusivité massif !</p>
         </section>
       </div>

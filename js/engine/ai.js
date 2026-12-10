@@ -8,26 +8,27 @@ import {
 } from './board.js';
 import { CardType, HandType, DIE_FACES, canPlaceOnTile } from './cards.js';
 import { allCheckpointsVisited } from './player.js';
-import { GLIDER_BOARDS } from './game.js';
+import { BoardEvent } from './game.js';
 
-// Poids de l'IA, en « équivalent GP ». C'est ici qu'on règle son caractère.
+// Poids de l'IA, en « équivalent pièces ». C'est ici qu'on règle son caractère.
 const W = {
   win: 100000,          // atteindre le Départ avec l'objectif rempli
   stepToTarget: 25,     // valeur d'un pas de moins vers l'objectif de route
-  lapExtra: 200,        // valeur de la main complétée par le bonus de tour
+  lapExtra: 200,        // valeur des cartes rendues par le bonus de tour
   checkpointCard: 80,   // valeur de la carte gagnée à un checkpoint
-  freeTile: 120,        // intérêt d'atterrir sur une case achetable
-  zoneTile: 60,         // ... par case déjà possédée dans la même zone
+  freeTile: 120,        // intérêt d'atterrir sur une parcelle libre
+  zoneTile: 60,         // ... par parcelle déjà possédée dans la même zone
   zoneComplete: 200,    // ... si l'achat complète la zone
   upgrade: 60,
   event: 250,
   honey: 250,
-  bonus: 40,            // en plus d'une case libre : une case Bonus ne coûte aucune carte
+  bonus: 40,            // en plus d'une parcelle libre : une case Bonus ne coûte aucune carte
   outlook: 0.8,         // poids de ce qui attend le joueur au tour suivant
-  cubeStep: 40,         // un pas sur un Prize Cube : gain incertain tant qu'il ne s'est pas brisé
-  protectorUse: 30,     // coût de consommer un Protecteur GP
+  cubeStep: 40,         // un pas sur une Tirelire : gain incertain tant qu'elle ne s'est pas brisée
+  protectorUse: 30,     // coût de consommer un Bouclier
+  compassSteps: 5,      // pas épargnés à partir desquels la Boussole vaut ses deux cartes
   noise: 10,            // un peu de hasard pour varier les parties
-  buyReserve: 150,      // GP gardés en poche après un achat
+  buyReserve: 150,      // pièces gardées en poche après un achat
   upgradeReserve: 200,
 };
 
@@ -42,7 +43,7 @@ export function decide(game, request) {
     case 'bonus': return decideBonus(game, player, request);
     case 'forcedSale': return decideForcedSale(game, player, request);
     case 'teleport': return decideTeleport(game, player, request);
-    case 'pixieDust': return decidePixieDust(game, player, request);
+    case 'gust': return decideGust(game, player, request);
     default: return undefined;
   }
 }
@@ -98,7 +99,7 @@ function tollOf(game, tile) {
   return tile.tollValue * (owner.doubleTollTurns > 0 ? 2 : 1);
 }
 
-// Le cube d'une case, tel que l'emporte celui qui en repart : { id, left }, ou null
+// La Tirelire (cube) d'une case, telle que l'emporte celui qui en repart : { id, left }, ou null
 function cubeRideAt(game, tileId) {
   const cube = game.prizeCubes.find(c => c.tileId === tileId);
   return cube ? { id: cube.id, left: cube.counter } : null;
@@ -170,7 +171,7 @@ function landScore(game, player, tile, status, riding) {
   }
 }
 
-// Ce que rapporte un Prize Cube quand il se brise sous le joueur : son magot, plus ce que les
+// Ce que rapporte une Tirelire quand elle se brise sous le joueur : son magot, plus ce que les
 // derniers pas y ajoutent (déjà comptés en partie pas à pas)
 function cubePayout(game, cubeId) {
   const cube = game.prizeCubes.find(c => c.id === cubeId);
@@ -178,9 +179,10 @@ function cubePayout(game, cubeId) {
   return cube.accumulatedGP + cube.counter * Math.max(0, avgGain - W.cubeStep);
 }
 
-// Chance qu'une case Événement téléporte le joueur là où il veut (plateaux à Keyblade Glider)
+// Chance qu'une case Événement pose le joueur là où il veut (plateaux à Montgolfière)
 function teleportOdds(game) {
-  return GLIDER_BOARDS.includes(game.boardName) ? 1 - RULES.captainChance : 0;
+  if (game.boardEvent !== BoardEvent.BALLOON) return 0;
+  return game.companions ? 1 - RULES.companionChance : 1;
 }
 
 // Le cube vient de se briser sous le joueur : il est à l'abri pour cet arrêt, mais n'a plus de cube
@@ -220,7 +222,7 @@ function decideDirection(game, player, request) {
   };
 
   // Valeur du meilleur trajet restant, debout sur `tileId` avec `remaining` pas à faire.
-  // `ride` : null, ou { id, left } quand on chevauche un Prize Cube à qui il reste `left` pas.
+  // `ride` : null, ou { id, left } quand on chevauche une Tirelire à qui il reste `left` pas.
   // `depth` : 0 pour le déplacement en cours, 1 pour celui du tour suivant.
   const valueFrom = (tileId, lastDir, remaining, ride, depth) => {
     if (remaining === 0) {
@@ -231,7 +233,7 @@ function decideDirection(game, player, request) {
     const carried = riding || cubeRideAt(game, tileId);
     const key = `${depth}|${tileId}|${lastDir}|${remaining}|${carried ? `${carried.id}:${carried.left}` : ''}`;
     if (memo.has(key)) return memo.get(key);
-    // Le Navigateur ne lève l'interdiction de demi-tour que pour le tour en cours
+    // La Boussole ne lève l'interdiction de demi-tour que pour le tour en cours
     const anyDirection = navigator && depth === 0;
     let best = -Infinity;
     for (const move of getAvailableMoves(tiles, tileId, anyDirection ? null : lastDir)) {
@@ -282,7 +284,20 @@ function decideDirection(game, player, request) {
   return { tileId: best.tileId };
 }
 
-// === Mains de cartes ===
+// === Pouvoirs ===
+
+// Pas gagnés vers l'objectif de route si la Boussole lève l'interdiction de demi-tour ce tour-ci
+function compassGain(game, player) {
+  if (player.lastDirection === null) return 0;
+  const toTarget = directedDistances(game.tiles, routeTargets(game, player));
+  const forward = toTarget(player.position, player.lastDirection);
+  let free = Infinity;
+  for (const move of getAvailableMoves(game.tiles, player.position, null)) {
+    free = Math.min(free, 1 + toTarget(move.tileId, move.direction));
+  }
+  if (free === Infinity) return 0;
+  return (forward === Infinity ? game.tiles.length : forward) - free;
+}
 
 function decideTurn(game, player, request) {
   const roll = { action: 'roll' };
@@ -295,9 +310,11 @@ function decideTurn(game, player, request) {
   const opponents = game.opponentsOf(player);
   const myNet = game.netWorth(player);
   const status = startStatus(game, player);
-  const leader = [...opponents].sort((a, b) => game.netWorth(b) - game.netWorth(a))[0];
+  const byNet = [...opponents].sort((a, b) => game.netWorth(b) - game.netWorth(a));
+  const leader = byNet[0];
   const leaderNet = leader ? game.netWorth(leader) : 0;
-  const threat = leader && leaderNet >= game.gpGoal * 0.85;
+  // Confus, on part au hasard à chaque pas dès que deux directions s'offrent : la Boussole y perd tout
+  const canSteer = has(HandType.NAVIGATOR) && player.confusedTurns === 0;
 
   // 1. Rentrer au Départ pour gagner : choisir ce qui donne le plus de chances d'y arriver ce tour
   if (status.wouldWin) {
@@ -306,20 +323,32 @@ function decideTurn(game, player, request) {
     const options = [{ choice: roll, chance: reachChance(1, forward) }];
     if (has(HandType.TWO_DICE)) options.push({ choice: play(HandType.TWO_DICE), chance: reachChance(2, forward) });
     if (has(HandType.THREE_DICE)) options.push({ choice: play(HandType.THREE_DICE), chance: reachChance(3, forward) });
-    if (has(HandType.NAVIGATOR)) options.push({ choice: play(HandType.NAVIGATOR), chance: reachChance(1, direct) });
+    if (canSteer) options.push({ choice: play(HandType.NAVIGATOR), chance: reachChance(1, direct) });
     options.sort((a, b) => b.chance - a.chance);
     if (options[0].chance > options.find(o => o.choice === roll).chance) return options[0].choice;
     return roll;
   }
 
-  // 2. Freiner un adversaire sur le point de gagner
-  if (threat && has(HandType.STUN)) return play(HandType.STUN, leader.id);
-  if (threat && has(HandType.CONFUSE) && leader.confusedTurns === 0) return play(HandType.CONFUSE);
+  // 2. Freiner les adversaires sur le point de gagner
+  const threats = byNet.filter(p => game.netWorth(p) >= game.gpGoal * 0.85);
+  if (threats.length > 0) {
+    const clearHeaded = threats.filter(p => p.confusedTurns === 0);
+    // La Confusion touche tout le monde : elle passe devant quand ils sont plusieurs à menacer
+    if (has(HandType.CONFUSE) && threats.length > 1 && clearHeaded.length > 1) return play(HandType.CONFUSE);
+    // Étourdir deux fois le même joueur ne lui fait passer qu'un tour
+    const awake = threats.find(p => !p.stunned);
+    if (has(HandType.STUN) && awake) return play(HandType.STUN, awake.id);
+    if (has(HandType.CONFUSE) && clearHeaded.length > 0) return play(HandType.CONFUSE);
+  }
 
-  // 3. Jouer le reste avec retenue : chaque carte jouée est une case de moins à acheter
+  // 3. Un demi-tour qui épargne un long détour vaut les deux cartes de la Boussole
+  if (canSteer && compassGain(game, player) >= W.compassSteps) return play(HandType.NAVIGATOR);
+
+  // 4. Jouer le reste avec retenue : chaque carte jouée est une parcelle de moins à acheter
   if (!rng.chance(0.4)) return roll;
 
-  if (has(HandType.STUN) && leader && leaderNet > myNet + 1500) return play(HandType.STUN, leader.id);
+  const ahead = leader && leaderNet > myNet + 1500;
+  if (has(HandType.STUN) && ahead && !leader.stunned) return play(HandType.STUN, leader.id);
   if (has(HandType.GP_PROTECTOR) && player.gp < 500 && player.gpProtector === 0) return play(HandType.GP_PROTECTOR);
 
   const ownedTiles = game.tiles.filter(t => t.owner === player.id).length;
@@ -337,12 +366,12 @@ function decideTurn(game, player, request) {
     if (has(HandType.THREE_DICE) && forward > 2 * DIE_FACES) return play(HandType.THREE_DICE);
     if (has(HandType.TWO_DICE) && forward > DIE_FACES) return play(HandType.TWO_DICE);
   }
-  if (has(HandType.CONFUSE) && leader && leaderNet > myNet + 1500 && leader.confusedTurns === 0) return play(HandType.CONFUSE);
+  if (has(HandType.CONFUSE) && ahead && leader.confusedTurns === 0) return play(HandType.CONFUSE);
 
   return roll;
 }
 
-// === Cases ===
+// === Parcelles ===
 
 function decideBuy(game, player, request) {
   const tile = game.tiles[request.tileId];
@@ -371,7 +400,7 @@ function decideBonus(game, player, request) {
   return { buy: player.gp - request.cost >= W.buyReserve };
 }
 
-// Vendre le moins possible : la case la moins chère qui couvre la dette, sinon la plus chère
+// Vendre le moins possible : la parcelle la moins chère qui couvre la dette, sinon la plus chère
 function decideForcedSale(game, _player, request) {
   const owned = request.tileIds.map(id => game.tiles[id]).sort((a, b) => a.currentValue - b.currentValue);
   const covering = owned.find(t => t.currentValue >= request.debt);
@@ -399,7 +428,7 @@ function decideTeleport(game, player, request) {
 }
 
 // Envoyer l'adversaire le plus riche là où ça lui coûte le plus
-function decidePixieDust(game, player, request) {
+function decideGust(game, player, request) {
   const targets = request.targetIds.map(id => game.players[id]);
   const target = targets.sort((a, b) => game.netWorth(b) - game.netWorth(a))[0];
   const fromStart = distancesTo(game.tiles, [game.startTileId]);

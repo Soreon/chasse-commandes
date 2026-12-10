@@ -21,7 +21,7 @@ export const CHECKPOINT_COLORS = ['red', 'blue', 'yellow', 'green'];
 // Libellés affichés dans l'interface (infobulles, choix de case, etc.)
 export const TILE_TYPE_NAMES = {
   [TileType.START]: 'Départ',
-  [TileType.NORMAL]: 'Commande',
+  [TileType.NORMAL]: 'Parcelle',
   [TileType.CHECKPOINT_RED]: 'Checkpoint rouge',
   [TileType.CHECKPOINT_BLUE]: 'Checkpoint bleu',
   [TileType.CHECKPOINT_YELLOW]: 'Checkpoint jaune',
@@ -29,7 +29,7 @@ export const TILE_TYPE_NAMES = {
   [TileType.BONUS]: 'Bonus',
   [TileType.DAMAGE]: 'Dégâts',
   [TileType.EVENT]: 'Événement',
-  [TileType.BOOSTER]: 'GP Booster',
+  [TileType.BOOSTER]: 'Booster',
 };
 
 export const OPPOSITE_DIR = {

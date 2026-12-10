@@ -1,8 +1,8 @@
-// Fortune du Joker et Chance Dorée : la roulette qui précède l'effet tiré au sort.
+// Roulette et Jackpot : la roulette qui précède l'effet tiré au sort.
 //
-//   - Fortune du Joker : des cartes tournent autour du pion de plus en plus vite, de dos derrière
+//   - Roulette : des cartes tournent autour du pion de plus en plus vite, de dos derrière
 //     lui et de face devant, puis se fondent en lui.
-//   - Chance Dorée : trois rouleaux de machine à sous tournent au-dessus du pion et s'arrêtent
+//   - Jackpot : trois rouleaux de machine à sous tournent au-dessus du pion et s'arrêtent
 //     l'un après l'autre sur l'étoile.
 // Les deux finissent par un éclat blanc, d'où sort l'effet tiré.
 //
@@ -47,7 +47,7 @@ function fidget(mesh, size, k) {
   mesh.scale.set(size * (1 - wait), size * (1 + wait + 0.14 * jump), size * (1 - wait));
 }
 
-// --- Fortune du Joker : la ronde de cartes ---
+// --- Roulette : la ronde de cartes ---
 
 // Carte à jouer : son dos, et ses faces (cœur, pique, carreau, étoile)
 const CARD = { [EDGE]: INK, 2: '#f6f6fa', 3: '#9a6bff', 4: '#c9b3ff', 5: RED, 6: '#2a2a4a', 7: GOLD };
@@ -126,7 +126,7 @@ function jokerRing({ group, mesh, size, top, ground, camera }) {
   };
 }
 
-// --- Chance Dorée : les trois rouleaux ---
+// --- Jackpot : les trois rouleaux ---
 
 // Rouleau de machine à sous : une tuile dorée, avec un sept, un joyau, une pièce ou une étoile
 const REEL = { [EDGE]: INK, 2: GOLD, 3: '#fdfdf5', 4: RED, 5: '#3f8cff', 6: '#ff9d2e' };
@@ -184,7 +184,7 @@ function goldenReels({ group, mesh, size, top, right }) {
   };
 }
 
-// symbol : 'joker' (Fortune du Joker) ou 'golden' (Chance Dorée) ; mesh : le pion ; size : son
+// symbol : 'joker' (Roulette) ou 'golden' (Jackpot) ; mesh : le pion ; size : son
 // échelle ; top : sommet de sa tête ; ground : hauteur du dessus de sa case ; right : la droite de
 // l'écran, à plat (les rouleaux s'y alignent) ; camera : la caméra (pour savoir quelles cartes
 // passent derrière le pion).

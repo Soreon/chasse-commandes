@@ -11,6 +11,7 @@ export const ICONS = {
   boost: 'M3 0h1v1h-1zM2 1h3v1h-3zM1 2h2v1h-2zM4 2h2v1h-2zM3 3h1v1h-1zM2 4h3v1h-3zM1 5h2v1h-2zM4 5h2v1h-2z',
   bolt: 'M3 0h3v1h-3zM2 1h3v1h-3zM1 2h5v1h-5zM3 3h2v1h-2zM2 4h2v1h-2zM1 5h2v1h-2zM1 6h1v1h-1z',
   shield: 'M0 0h7v3h-7zM1 3h5v2h-5zM2 5h3v1h-3zM3 6h1v1h-1z',
+  cat: 'M0 0h1v1h-1zM6 0h1v1h-1zM0 1h2v1h-2zM5 1h2v1h-2zM0 2h7v1h-7zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM0 4h7v2h-7zM1 6h5v1h-5z',
   spiral: 'M0 0h7v1h-7zM0 1h1v6h-1zM6 1h1v4h-1zM2 5h5v1h-5zM2 2h1v3h-1zM3 2h2v1h-2zM4 3h1v1h-1z',
   coin: 'M2 0h3v1h-3zM1 1h5v1h-5zM0 2h7v3h-7zM1 5h5v1h-5zM2 6h3v1h-3zM3 2h1v3h-1z',
   card: 'M1 0h5v7h-5zM2 1h3v5h-3z',
@@ -69,7 +70,7 @@ const EMOJI_ICONS = [
   ['🃏', 'card'], ['⚡', 'bolt'], ['🎲', 'die'], ['🛡', 'shield'], ['🧭', 'target'], ['❓', 'spiral'],
   ['💰', 'coin'], ['🧲', 'coin'], ['🎰', 'star'], ['💎', 'gem'], ['🚩', 'flag'], ['⭐', 'star'],
   ['🍯', 'coin'], ['🐝', 'warn'], ['🏠', 'tile'], ['⬆', 'up'], ['⚔', 'sword'], ['💥', 'warn'],
-  ['🚀', 'boost'], ['🦸', 'star'], ['🦹', 'warn'], ['💸', 'warn'], ['⏩', 'speed'], ['🔄', 'again'],
+  ['🚀', 'boost'], ['🐈', 'cat'], ['💸', 'warn'], ['⏩', 'speed'], ['🔄', 'again'],
   ['⛔', 'warn'], ['⚠', 'warn'], ['✅', 'check'], ['🤖', 'robot'], ['🎮', 'play'], ['✨', 'star'],
   ['🌀', 'portal'], ['🔀', 'spiral'], ['🎁', 'gem'], ['🪄', 'magic'], ['👑', 'crown'], ['🏁', 'flag'],
 ];

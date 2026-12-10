@@ -1,4 +1,4 @@
-// Double Dé et Triple Dé : les dés que le joueur gagne pour ce tour tombent du ciel, rebondissent
+// 2 dés et 3 dés : les dés que le joueur gagne pour ce tour tombent du ciel, rebondissent
 // sur sa case autour de lui, puis sautent vers lui.
 //
 // Ce sont de vrais dés en volume, violets à points dorés comme ceux du jeu : des cubes dont chaque

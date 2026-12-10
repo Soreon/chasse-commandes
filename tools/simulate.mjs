@@ -1,13 +1,13 @@
 // Simulation de parties IA contre IA, pour régler l'équilibrage avec des chiffres.
 //
 //   npm run simulate                          20 parties par plateau, 3 joueurs, objectif 7 500
-//   npm run simulate -- --games 100 --board Skull
+//   npm run simulate -- --games 100 --board Crâne
 //   npm run simulate -- --set lapBonus=800 --set winOnPass=false
 //   npm run simulate -- --json > resultats.json
 //
-//   npm run simulate -- --games 1 --board Keyblade --journal partie.json   (journal détaillé de la partie)
+//   npm run simulate -- --games 1 --board Clé --journal partie.json   (journal détaillé de la partie)
 //
-// Options : --games N  --board NOM|all  --players N  --goal GP  --seed N  --max-turns N  --journal FICHIER
+// Options : --games N  --board NOM|all  --players N  --goal PIÈCES  --seed N  --max-turns N  --journal FICHIER
 //           --set cle=valeur (règle de js/engine/config.js, répétable)  --json
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -99,14 +99,14 @@ function summarize(runs, players) {
 
 function printSummary(name, s) {
   const pad = (v, n) => String(v).padStart(n);
-  console.log(`\n=== ${name} (${s.commandTiles} cases commande) ===`);
+  console.log(`\n=== ${name} (${s.commandTiles} parcelles) ===`);
   console.log(`  parties terminées      ${s.finished}/${s.games}   dont au dernier survivant : ${s.lastStandingWins}`);
   console.log(`  tours (min/méd/max)    ${s.turns.min} / ${s.turns.median} / ${s.turns.max}   parties de plus de 100 tours : ${s.over100Turns}`);
   console.log(`  victoires par siège    ${s.winsBySeat.join(' / ')}`);
-  console.log(`  fortune du vainqueur   ${s.winnerNetMedian} GP (médiane), dont ${s.winnerCashShareMedian} % en liquide`);
-  console.log(`  faillites par partie   ${s.bankruptPerGame}   cases libres en fin : ${s.freeTilesMedian}   niveau max atteint : ${s.maxLevel}`);
+  console.log(`  fortune du vainqueur   ${s.winnerNetMedian} pièces (médiane), dont ${s.winnerCashShareMedian} % en liquide`);
+  console.log(`  faillites par partie   ${s.bankruptPerGame}   parcelles libres en fin : ${s.freeTilesMedian}   niveau max atteint : ${s.maxLevel}`);
   const flows = Object.entries(s.flowPerGame).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
-  console.log('  GP par partie, par origine :');
+  console.log('  pièces par partie, par origine :');
   for (const [key, value] of flows) console.log(`    ${key.padEnd(12)} ${pad(value, 8)}`);
   const counts = Object.entries(s.countPerGame).sort((a, b) => a[0].localeCompare(b[0]));
   console.log(`  actions par partie : ${counts.map(([k, v]) => `${k} ${v}`).join(', ')}`);
@@ -133,7 +133,7 @@ if (names.length > 1) report.TOUS = summarize(allRuns, opts.players);
 if (opts.json) {
   console.log(JSON.stringify({ options: opts, report }, null, 2));
 } else {
-  console.log(`${opts.games} parties par plateau, ${opts.players} joueurs, objectif ${opts.goal} GP, graine ${opts.seed}`);
+  console.log(`${opts.games} parties par plateau, ${opts.players} joueurs, objectif ${opts.goal} pièces, graine ${opts.seed}`);
   if (opts.set.length) console.log(`Règles modifiées : ${opts.set.join(', ')}`);
   for (const [name, summary] of Object.entries(report)) printSummary(name, summary);
 }

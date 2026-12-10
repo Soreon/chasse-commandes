@@ -88,7 +88,7 @@ export function checkBoard(entry) {
     if (count > 1) errors.push(`Il y a ${count} checkpoints ${COLOR_NAMES[color]}s (un seul attendu).`);
   }
 
-  if (!tiles.some(t => t.type === TileType.NORMAL)) errors.push('Il n\'y a aucune case commande à acheter.');
+  if (!tiles.some(t => t.type === TileType.NORMAL)) errors.push('Il n\'y a aucune parcelle à acheter.');
 
   // Téléporteurs qui ne forment pas une ligne droite entre deux cases
   const linked = new Set(links.flatMap(link => link.cells.map(([r, c]) => `${r},${c}`)));
@@ -105,7 +105,7 @@ export function checkBoard(entry) {
 
     if (tile.type === TileType.DAMAGE && tile.hasDice
       && !exitsOf(tile).some(exit => tiles[exit.tileId].type === TileType.DAMAGE)) {
-      errors.push(`Prize Cube en ${at(tile)} sans case de dégâts voisine.`);
+      errors.push(`Tirelire en ${at(tile)} sans case de dégâts voisine.`);
     }
   }
 
@@ -120,7 +120,7 @@ export function checkBoard(entry) {
   }
 
   const unzoned = tiles.filter(t => t.type === TileType.NORMAL && !t.zone).length;
-  if (unzoned > 0) warnings.push(`${unzoned} case(s) commande sans zone : elles ne donnent aucun bonus de zone.`);
+  if (unzoned > 0) warnings.push(`${unzoned} parcelle(s) sans zone : elles ne donnent aucun bonus de zone.`);
   const zoneSizes = {};
   for (const tile of tiles) {
     if (tile.type === TileType.NORMAL && tile.zone) zoneSizes[tile.zone] = (zoneSizes[tile.zone] || 0) + 1;

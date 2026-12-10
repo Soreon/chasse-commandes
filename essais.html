@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Essais · jouer ses cartes</title>
+  <!-- Page d'essai provisoire : à retirer une fois le choix fait -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="css/biseau-variables.css">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    /* La page défile (le jeu, lui, fige le corps de page) */
+    html { font-synthesis: none; }
+    body { position: static; width: auto; height: auto; overflow: auto; touch-action: auto; padding: 0 0 80px; }
+    .e-page { max-width: 1500px; margin: 0 auto; padding: 0 16px; }
+    .e-top { padding: 24px 0 8px; }
+    .e-top h1 { font: 700 30px/1.1 var(--cc-police-texte); }
+    .e-top p, .e-intro { max-width: 760px; margin-top: 8px; color: var(--cc-encre-douce); }
+    .e-section { margin-top: 40px; }
+    .e-section > h2 { font: 700 24px/1.2 var(--cc-police-texte); color: var(--cc-accent); }
+    .e-intro b { color: var(--cc-encre); }
+
+    /* Onglets (écran étroit) : un seul essai affiché à la fois */
+    .e-tabs { position: sticky; top: 0; z-index: 50; display: none; gap: 8px; padding: 10px 2px; margin: 12px -2px 0; background: var(--cc-fond); overflow-x: auto; }
+    .e-tabs button { flex: 1 0 auto; min-width: 40px; height: 44px; padding: 0 8px; border: 0; cursor: pointer; font: 700 15px/1 var(--cc-police-texte); color: var(--cc-encre); background: var(--cc-plaque-haute); box-shadow: var(--cc-relief-biseau); }
+    .e-tabs button.on { color: var(--cc-or-encre); background: var(--cc-or); box-shadow: var(--cc-relief-or); }
+    .e-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: 28px 24px; margin-top: 20px; }
+    .e-item { min-width: 0; padding: 14px; background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau); }
+    .e-item > h3 { display: flex; align-items: center; gap: 10px; font: 700 18px/1.2 var(--cc-police-texte); }
+    .e-num { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 32px; height: 32px; padding: 0 6px; font: 700 18px/1 var(--cc-police-texte); color: var(--cc-encre-puce); background: var(--cc-or); box-shadow: var(--cc-relief-puce); }
+    .e-num.ref { background: var(--cc-encre-pale); }
+    .e-pick { margin-left: auto; padding: 3px 7px; font: 700 12px/1 var(--cc-police-texte); color: var(--cc-encre-puce); background: var(--cc-succes); box-shadow: var(--cc-relief-puce); white-space: nowrap; }
+    .e-item > p { margin-top: 6px; font: var(--cc-texte-petit); color: var(--cc-encre-pale); min-height: 30px; }
+    .e-item ul { margin: 10px 0 0 18px; font: var(--cc-texte-petit); color: var(--cc-encre-douce); }
+    .e-item li + li { margin-top: 3px; }
+    @media (max-width: 899px) {
+      .e-tabs { display: flex; }
+      .e-grid { display: block; margin-top: 8px; }
+      .e-grid > .e-item { display: none; }
+      .e-grid > .e-item.on { display: block; }
+    }
+
+    .e-count { font: 700 15px/1 var(--cc-police-pixel); }
+
+    /* Maquettes « jouer ses cartes » : le bas d'un écran de téléphone */
+    .m-phone { position: relative; width: min(100%, 372px); margin: 14px auto 0; background: var(--cc-fond); box-shadow: var(--cc-relief-bordure); }
+    .m-board { position: relative; height: 350px; overflow: hidden; background: linear-gradient(#6fb8e6, #bfe4f7 70%, #d9f0c9); }
+    .m-board::before { content: 'plateau'; position: absolute; top: 12px; left: 12px; font: 700 12px/1 var(--cc-police-texte); letter-spacing: 0.08em; text-transform: uppercase; color: rgba(27, 21, 48, 0.4); }
+    .m-board i { position: absolute; width: 46px; height: 46px; background: #f2e9d6; box-shadow: 0 6px 0 #b9a47c, 0 0 0 2px #3b2f22, 0 6px 0 2px #3b2f22; }
+    .m-bar { position: relative; padding: 10px 12px 12px; background: var(--cc-plaque); box-shadow: 0 -2px 0 var(--cc-trait), inset 0 3px 0 var(--cc-lumiere); }
+    .m-hand { display: flex; gap: 9px; margin-top: 8px; padding: 2px; }
+    .m-card {
+      --type: var(--cc-type-bouclier);
+      position: relative; flex: 1 1 0; min-width: 0; height: 80px;
+      display: flex; flex-direction: column; padding: 0; border: 0; cursor: pointer; text-align: center;
+      color: inherit; background: var(--cc-carte); box-shadow: var(--cc-relief-biseau);
+      transition: transform var(--cc-duree) var(--cc-courbe);
+    }
+    .m-card.f-foudre { --type: var(--cc-type-foudre); }
+    .m-card.f-elan { --type: var(--cc-type-elan); }
+    .m-card.f-bouclier { --type: var(--cc-type-bouclier); }
+    .m-card.f-joker { --type: var(--cc-type-joker); }
+    .m-card-head { flex: none; height: 17px; display: flex; align-items: center; gap: 3px; padding: 0 4px; overflow: hidden; color: var(--cc-encre-puce); background: var(--type); box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.4), inset -2px -2px 0 rgba(0, 0, 0, 0.2); font: 700 10px/1 var(--cc-police-pixel); text-transform: uppercase; white-space: nowrap; }
+    .m-card-value { flex: 1; display: flex; align-items: center; justify-content: center; font: 700 32px/1 var(--cc-police-pixel); color: var(--cc-accent); }
+    .m-card-value.none { color: var(--cc-valeur-absente); }
+    .m-card-power { flex: none; height: 17px; display: flex; align-items: center; justify-content: center; overflow: hidden; font: 700 10px/1 var(--cc-police-texte); white-space: nowrap; color: var(--cc-encre-douce); background: var(--cc-creux); box-shadow: inset 0 2px 0 var(--cc-ombre); }
+    .m-card.on { background: var(--cc-selection-fond); box-shadow: var(--cc-relief-choisi); transform: translateY(-8px); z-index: 1; }
+    .m-card.dim { opacity: 0.4; }
+    .m-card .m-ready { position: absolute; top: -7px; right: -5px; width: 12px; height: 12px; background: var(--cc-type-elan); box-shadow: var(--cc-relief-bordure), inset 2px 2px 0 rgba(255, 255, 255, 0.45); }
+    .m-hand .card { flex: 1 1 0; min-width: 0; width: auto; height: 80px; }
+    .m-hand .card-head { height: 17px; gap: 3px; padding: 0 4px; }
+    .m-hand .card-type { font-size: 10px; }
+    .m-hand .card-value { font-size: 32px; }
+    .m-roll { margin-top: 10px; }
+    .m-roll svg { width: 21px; height: 21px; }
+
+    /* A · pouvoirs prêts, en vue au-dessus du dé */
+    .m-switch { display: flex; gap: 8px; margin-top: 12px; }
+    .m-switch button { flex: 1 1 0; height: 36px; padding: 0 6px; border: 0; cursor: pointer; font: 700 13px/1 var(--cc-police-texte); color: var(--cc-encre-douce); background: var(--cc-creux); box-shadow: var(--cc-relief-creux); }
+    .m-switch button.on { color: var(--cc-encre); background: var(--cc-plaque-haute); box-shadow: var(--cc-relief-biseau); }
+    .m-card-empty { flex: 1 1 0; min-width: 0; height: 80px; background: var(--cc-creux); box-shadow: var(--cc-relief-creux); opacity: 0.5; }
+    .m-powers-label { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; }
+    .m-powers-label b { font: 700 13px/1 var(--cc-police-pixel); color: var(--cc-accent); }
+    /* La rangée va jusqu'au bord droit de l'écran. Jusqu'à 4 pouvoirs, tout tient. Au-delà, les boutons
+       rétrécissent un peu pour que le cinquième soit coupé par le bord : on voit que la rangée défile. */
+    .m-powers { display: flex; gap: 7px; margin: 7px -12px 0 0; padding: 3px 12px 3px 3px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+    .m-powers::-webkit-scrollbar { display: none; }
+    .m-power { flex: 0 0 calc((100% - 21px) / 4); min-width: 0; height: 52px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 4px; border: 0; cursor: pointer; color: var(--cc-encre); background: var(--cc-plaque-haute); box-shadow: var(--cc-relief-biseau); }
+    .m-powers.many .m-power { flex-basis: calc((100% - 16px) / 4.4); }
+    .m-power span.req { display: flex; gap: 2px; }
+    .m-power span.name { max-width: 100%; overflow: hidden; font: 700 13px/1 var(--cc-police-pixel); white-space: nowrap; }
+    .m-power.on { background: var(--cc-selection-fond); box-shadow: var(--cc-relief-choisi); }
+    .m-bubble-text { font: var(--cc-texte-petit); color: var(--cc-encre-douce); }
+    .m-bubble-play { display: flex; align-items: center; gap: 10px; }
+    .m-bubble-play p { flex: 1; min-width: 0; font: 500 12px/1.3 var(--cc-police-texte); color: var(--cc-encre-pale); }
+    .m-bubble-play p b { color: var(--cc-encre); }
+    .m-bubble-play .btn { flex: none; height: 44px; min-height: 44px; padding: 0 18px; font-size: 16px; }
+
+    /* B · la carte ouvre ses pouvoirs */
+    .m-bubble { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 2; display: flex; flex-direction: column; gap: 7px; padding: 10px; background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau); }
+    .m-bubble[hidden] { display: none; }
+    .m-bubble-head { display: flex; align-items: center; gap: 8px; font: var(--cc-texte-titre-bandeau); }
+    .m-bubble-head .type-chip { width: 22px; height: 22px; }
+    .m-opt { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 5px 10px; border: 0; cursor: pointer; text-align: left; color: var(--cc-encre); background: var(--cc-plaque-haute); box-shadow: var(--cc-relief-biseau); }
+    .m-opt .req { display: flex; gap: 2px; flex: none; min-width: 36px; }
+    .m-opt .txt { flex: 1; min-width: 0; }
+    .m-opt b { display: block; font: 700 14px/1.2 var(--cc-police-texte); }
+    .m-opt small { display: block; font: 500 11px/1.25 var(--cc-police-texte); color: var(--cc-encre-pale); }
+    .m-opt .chev { color: var(--cc-encre-pale); }
+    .m-opt:disabled { cursor: default; opacity: 0.55; background: var(--cc-creux); box-shadow: var(--cc-relief-creux); }
+    .m-keep { font: 500 11px/1.3 var(--cc-police-texte); color: var(--cc-encre-pale); }
+    .m-hint { margin-top: 8px; font: var(--cc-texte-petit); color: var(--cc-encre-pale); text-align: center; }
+    #hand-b .m-card { height: 88px; }
+    #hand-b .m-card-power { height: 22px; color: var(--cc-encre-puce); background: var(--type); box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.4), inset -2px -2px 0 rgba(0, 0, 0, 0.2); }
+
+    /* C · deux temps du tour, à égalité */
+    .m-steps { display: flex; gap: 10px; margin-top: 10px; }
+    .m-step { flex: 1 1 0; min-width: 0; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; }
+    .m-step .n { flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font: 700 16px/1 var(--cc-police-pixel); color: var(--cc-encre-piste); background: var(--cc-piste); }
+    .m-step .t { min-width: 0; font: 700 15px/1.1 var(--cc-police-texte); }
+    .m-step .t small { display: block; margin-top: 4px; font: 600 12px/1 var(--cc-police-pixel); opacity: 0.8; }
+    .m-step.power { color: var(--cc-encre-puce); background: var(--cc-type-elan); box-shadow: var(--cc-relief-bordure), inset 2px 2px 0 rgba(255, 255, 255, 0.45), inset -3px -4px 0 rgba(0, 0, 0, 0.25); }
+    .m-step.roll { color: var(--cc-or-encre); background: var(--cc-or); box-shadow: var(--cc-relief-or); }
+  </style>
+</head>
+<body>
+  <div class="e-page">
+    <header class="e-top">
+      <h1>Page d'essai</h1>
+      <p>Un choix à faire : la façon de jouer ses cartes. Répondez par exemple « cartes B ». Sur téléphone, les onglets passent d'une proposition à l'autre au même endroit.</p>
+    </header>
+
+    <section class="e-section" id="cartes">
+      <h2>Jouer ses cartes</h2>
+      <p class="e-intro">Aujourd'hui, jouer un pouvoir passe par un bouton secondaire et une liste dans une fenêtre. Les trois maquettes montrent le bas de l'écran d'un téléphone, à votre tour, avec les mêmes cinq cartes en main (une <b>famille</b> et une <b>valeur</b>). <b>Touchez les cartes et les pouvoirs</b> : A et B réagissent.</p>
+      <div class="e-tabs" data-for="grid-cartes"></div>
+      <div class="e-grid" id="grid-cartes">
+
+        <article class="e-item" data-tab="Actuel">
+          <h3><span class="e-num ref">0</span>Actuel</h3>
+          <p>Un bouton « Jouer un pouvoir » à côté du dé ; les pouvoirs sont dans une fenêtre.</p>
+          <div class="m-phone">
+            <div class="m-board"><i style="left:60px;top:150px"></i><i style="left:114px;top:150px"></i><i style="left:168px;top:150px"></i><i style="left:222px;top:150px"></i><i style="left:222px;top:96px"></i></div>
+            <div class="m-bar">
+              <div class="hand-label"><span class="label">Vos cartes</span><span class="e-count">5 / 5</span></div>
+              <div class="m-hand" id="hand-actuel"></div>
+              <div class="m-steps">
+                <button class="btn" style="flex:1;height:60px;flex-direction:column;gap:5px;padding:0 6px"><span style="display:flex;align-items:center;gap:8px"><span data-icon="hand" style="color:var(--cc-icone-pouvoir)"></span>Jouer un pouvoir</span><span class="action-sub">6 possibles</span></button>
+                <button class="btn btn-gold" style="flex:1.2;height:60px;padding:0 6px"><span data-icon="die" data-size="21"></span>Lancer le dé</button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="e-item" data-tab="A">
+          <h3><span class="e-num">A</span>Pouvoirs en vue</h3>
+          <p>Les pouvoirs que vos cartes permettent sont affichés en permanence, à un appui.</p>
+          <div class="m-switch" id="switch-a"></div>
+          <div class="m-phone">
+            <div class="m-board"><i style="left:60px;top:150px"></i><i style="left:114px;top:150px"></i><i style="left:168px;top:150px"></i><i style="left:222px;top:150px"></i><i style="left:222px;top:96px"></i></div>
+            <div class="m-bar">
+              <div class="m-bubble" id="bubble-a" hidden></div>
+              <div class="hand-label"><span class="label">Vos cartes</span><span class="e-count" id="count-a">5 / 5</span></div>
+              <div class="m-hand" id="hand-a"></div>
+              <div class="m-powers-label"><span class="label">Pouvoirs prêts</span><b id="ready-a">6</b></div>
+              <div class="m-powers" id="powers-a"></div>
+              <button class="btn btn-gold btn-block m-roll"><span data-icon="die" data-size="21"></span>Lancer le dé</button>
+            </div>
+          </div>
+          <ul>
+            <li>Le bouton « Jouer un pouvoir » disparaît : chaque pouvoir prêt est son propre bouton, au-dessus du dé.</li>
+            <li>Jusqu'à 4 pouvoirs, tout tient en largeur. Au-delà, le suivant est coupé par le bord de l'écran : on fait glisser la rangée pour voir les autres.</li>
+            <li>Toucher un pouvoir allume les cartes qu'il dépense et ouvre une bulle avec « Jouer » ; un second appui la referme.</li>
+            <li>Le bas de l'écran grandit d'environ 85 px par rapport à aujourd'hui (150 px dans la première version de cette maquette).</li>
+          </ul>
+        </article>
+
+        <article class="e-item" data-tab="B">
+          <h3><span class="e-num">B</span>La carte ouvre ses pouvoirs<span class="e-pick">retenue</span></h3>
+          <p>Chaque carte porte un bouton au nom de son pouvoir ; on la touche pour voir tout ce qu'elle permet.</p>
+          <div class="m-phone">
+            <div class="m-board"><i style="left:60px;top:150px"></i><i style="left:114px;top:150px"></i><i style="left:168px;top:150px"></i><i style="left:222px;top:150px"></i><i style="left:222px;top:96px"></i></div>
+            <div class="m-bar">
+              <div class="m-bubble" id="bubble-b" hidden></div>
+              <div class="hand-label"><span class="label">Vos cartes</span><span class="e-count">5 / 5</span></div>
+              <div class="m-hand" id="hand-b"></div>
+              <div class="m-hint" id="hint-b">Touchez une carte pour jouer son pouvoir.</div>
+              <button class="btn btn-gold btn-block m-roll"><span data-icon="die" data-size="21"></span>Lancer le dé</button>
+            </div>
+          </div>
+          <ul>
+            <li>Plus de bouton ni de liste : le bas de chaque carte est un bouton coloré au nom de son pouvoir.</li>
+            <li>La bulle montre aussi ce qui manque pour les pouvoirs plus forts (grisés) et ce que vaut la carte posée sur une parcelle.</li>
+            <li>Presque pas de place en plus : la bulle ne s'ouvre qu'à l'appui.</li>
+            <li>Les pouvoirs à plusieurs cartes (Confusion, Aimant) restent cachés tant qu'on n'a pas touché une carte.</li>
+          </ul>
+        </article>
+
+        <article class="e-item" data-tab="C">
+          <h3><span class="e-num">C</span>Deux temps à égalité</h3>
+          <p>Le moins de changement : le pouvoir devient l'étape 1 du tour, aussi visible que le dé.</p>
+          <div class="m-phone">
+            <div class="m-board"><i style="left:60px;top:150px"></i><i style="left:114px;top:150px"></i><i style="left:168px;top:150px"></i><i style="left:222px;top:150px"></i><i style="left:222px;top:96px"></i></div>
+            <div class="m-bar">
+              <div class="hand-label"><span class="label">Vos cartes</span><span class="e-count">5 / 5</span></div>
+              <div class="m-hand" id="hand-c"></div>
+              <div class="m-steps">
+                <button class="m-step power"><span class="n">1</span><span class="t">Jouer un pouvoir<small>6 prêts</small></span></button>
+                <button class="m-step roll"><span class="n">2</span><span class="t">Lancer le dé</span></button>
+              </div>
+            </div>
+          </div>
+          <ul>
+            <li>Le bouton garde sa fenêtre et sa liste ; il prend une couleur pleine et un numéro d'étape.</li>
+            <li>Un carré violet signale les cartes qui peuvent servir tout de suite.</li>
+            <li>On ne voit toujours pas ce que font les cartes sans ouvrir la fenêtre.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // Icônes pixel 7 × 7 reprises de js/icons.js (la page n'importe aucun module : elle s'ouvre aussi d'un double-clic)
+    const ICONS = {
+      speed: 'M0 1h2v1h-2zM3 1h2v1h-2zM1 2h2v1h-2zM4 2h2v1h-2zM2 3h2v1h-2zM5 3h2v1h-2zM1 4h2v1h-2zM4 4h2v1h-2zM0 5h2v1h-2zM3 5h2v1h-2z',
+      crown: 'M0 1h1v1h-1zM3 1h1v1h-1zM6 1h1v1h-1zM0 2h2v1h-2zM3 2h1v1h-1zM5 2h2v1h-2zM0 3h7v2h-7zM1 5h5v1h-5z',
+      die: 'M1 0h5v1h-5zM0 1h7v5h-7zM1 6h5v1h-5zM1 1h1v1h-1zM5 1h1v1h-1zM3 3h1v1h-1zM1 5h1v1h-1zM5 5h1v1h-1z',
+      boost: 'M3 0h1v1h-1zM2 1h3v1h-3zM1 2h2v1h-2zM4 2h2v1h-2zM3 3h1v1h-1zM2 4h3v1h-3zM1 5h2v1h-2zM4 5h2v1h-2z',
+      bolt: 'M3 0h3v1h-3zM2 1h3v1h-3zM1 2h5v1h-5zM3 3h2v1h-2zM2 4h2v1h-2zM1 5h2v1h-2zM1 6h1v1h-1z',
+      shield: 'M0 0h7v3h-7zM1 3h5v2h-5zM2 5h3v1h-3zM3 6h1v1h-1z',
+      coin: 'M2 0h3v1h-3zM1 1h5v1h-5zM0 2h7v3h-7zM1 5h5v1h-5zM2 6h3v1h-3zM3 2h1v3h-1z',
+      card: 'M1 0h5v7h-5zM2 1h3v5h-3z',
+      tile: 'M0 0h7v7h-7zM2 2h3v3h-3z',
+      hand: 'M0 0h3v1h-2v4h2v1h-3zM3 1h4v6h-4z',
+      arrow: 'M4 0h1v1h-1zM4 1h2v1h-2zM0 2h7v3h-7zM4 5h2v1h-2zM4 6h1v1h-1z',
+      chev: 'M2 0h1v1h-1zM2 1h2v1h-2zM2 2h3v3h-3zM2 5h2v1h-2zM2 6h1v1h-1z',
+    };
+    const ic = (name, size = 14) => `<svg class="ic" viewBox="0 0 7 7" width="${size}" height="${size}" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path fill-rule="evenodd" d="${ICONS[name]}"/></svg>`;
+    const hydrate = (root = document) => root.querySelectorAll('[data-icon]').forEach((el) => {
+      if (!el.firstChild) el.innerHTML = ic(el.dataset.icon, Number(el.dataset.size) || 14);
+    });
+
+    // === Cartes ===
+    const FAMILIES = {
+      foudre: { label: 'Foudre', icon: 'bolt', chip: 'bolt', solo: 'Étourdir' },
+      elan: { label: 'Élan', icon: 'speed', chip: 'dash', solo: '2 dés' },
+      bouclier: { label: 'Bouclier', icon: 'shield', chip: 'shield', solo: 'Bouclier' },
+      joker: { label: 'Joker', icon: 'crown', chip: 'joker', solo: 'Roulette' },
+    };
+    const HAND = [
+      { f: 'foudre', v: 5 }, { f: 'foudre', v: 2 }, { f: 'elan', v: 3 }, { f: 'bouclier', v: 4 }, { f: 'joker', v: null },
+    ];
+    // Pouvoirs : familles demandées, cartes de la main consommées (les plus faibles), ou ce qui manque
+    const POWERS = [
+      { name: 'Étourdir', req: ['foudre'], cards: [1], text: 'Un adversaire passe son prochain tour.' },
+      { name: 'Confusion', req: ['foudre', 'foudre'], cards: [0, 1], text: 'Les adversaires partent au hasard aux croisements pendant 3 tours.' },
+      { name: 'Péage ×2', req: ['foudre', 'foudre', 'foudre'], missing: 'Il manque 1 carte Foudre.', text: 'Vos péages sont doublés pendant 5 tours.' },
+      { name: '2 dés', req: ['elan'], cards: [2], text: 'Vous lancez 2 dés ce tour-ci : 2 à 12 cases.' },
+      { name: '3 dés', req: ['elan', 'elan'], missing: 'Il manque 1 carte Élan.', text: 'Vous lancez 3 dés ce tour-ci : 3 à 18 cases.' },
+      { name: 'Bouclier', req: ['bouclier'], cards: [3], text: 'Bloque votre prochaine perte de pièces : péage, dégâts…' },
+      { name: 'Boussole', req: ['bouclier', 'bouclier'], missing: 'Il manque 1 carte Bouclier.', text: 'Toutes les directions sont permises ce tour-ci, demi-tour compris.' },
+      { name: 'Aimant', req: ['foudre', 'elan', 'bouclier'], cards: [1, 2, 3], text: 'Rapporte 50 pièces par parcelle adverse.' },
+      { name: 'Roulette', req: ['joker'], cards: [4], text: 'Un effet tiré au hasard, ou la capture d\'une parcelle libre.' },
+      { name: 'Jackpot', req: ['joker', 'joker', 'joker'], missing: 'Il manque 2 Jokers.', text: 'Un effet puissant au hasard, ou la capture d\'une zone entière.' },
+    ];
+    const chips = req => req.map(f => `<span class="type-chip ${FAMILIES[f].chip}">${ic(FAMILIES[f].icon, 7)}</span>`).join('');
+
+    function newCard(card, { power = false, ready = false } = {}) {
+      const fam = FAMILIES[card.f];
+      return `<button class="m-card f-${card.f}"><span class="m-card-head">${ic(fam.icon, 7)}${fam.label}</span>
+        <span class="m-card-value${card.v === null ? ' none' : ''}">${card.v === null ? ic(fam.icon, 21) : card.v}</span>
+        ${power ? `<span class="m-card-power">${fam.solo}</span>` : ''}${ready ? '<span class="m-ready"></span>' : ''}</button>`;
+    }
+
+    // Actuel : les cartes telles que le jeu les montre aujourd'hui (mêmes classes que le jeu)
+    function currentCard(card) {
+      const fam = FAMILIES[card.f];
+      const value = card.v === null ? `<span class="card-value none">${ic(fam.icon, 21)}</span>` : `<span class="card-value">${card.v}</span>`;
+      return `<div class="card type-${fam.chip}"><div class="card-head">${ic(fam.icon, 7)}<span class="card-type">${fam.label}</span></div><div class="card-body">${value}</div></div>`;
+    }
+    document.getElementById('hand-actuel').innerHTML = HAND.map(currentCard).join('');
+
+    // A : une rangée de pouvoirs prêts ; un appui allume les cartes dépensées et ouvre une bulle
+    const handA = document.getElementById('hand-a');
+    const powersA = document.getElementById('powers-a');
+    const bubbleA = document.getElementById('bubble-a');
+    const switchA = document.getElementById('switch-a');
+    const HANDS_A = [
+      { label: 'Main à 3 pouvoirs', hand: [{ f: 'foudre', v: 5 }, { f: 'elan', v: 3 }, { f: 'joker', v: null }] },
+      { label: 'Main à 6 pouvoirs', hand: HAND },
+    ];
+    // Pouvoirs que la main permet, avec les cartes dépensées : les plus faibles de chaque famille
+    function readyPowers(hand) {
+      return POWERS.map((power) => {
+        const used = [];
+        for (const family of power.req) {
+          const free = hand.map((card, i) => i).filter(i => hand[i].f === family && !used.includes(i));
+          if (!free.length) return null;
+          used.push(free.sort((x, y) => (hand[x].v ?? 0) - (hand[y].v ?? 0))[0]);
+        }
+        return { ...power, cards: used };
+      }).filter(Boolean);
+    }
+    let handOfA = HAND;
+    let readyA = [];
+    function selectPowerA(index) {
+      const power = index === null ? null : readyA[index];
+      [...powersA.children].forEach((el, i) => el.classList.toggle('on', i === index));
+      [...handA.querySelectorAll('.m-card')].forEach((el, i) => {
+        el.classList.toggle('on', !!power && power.cards.includes(i));
+        el.classList.toggle('dim', !!power && !power.cards.includes(i));
+      });
+      bubbleA.hidden = !power;
+      if (!power) return;
+      const spent = power.cards.map(i => `${FAMILIES[handOfA[i].f].label} ${handOfA[i].v ?? ''}`.trim()).join(' et ');
+      bubbleA.innerHTML = `<div class="m-bubble-head"><span class="req" style="display:flex;gap:2px">${chips(power.req)}</span>${power.name}</div>
+        <div class="m-bubble-text">${power.text}</div>
+        <div class="m-bubble-play"><p>Dépense <b>${spent}</b>.</p><button class="btn btn-gold">Jouer</button></div>`;
+    }
+    function showHandA(which) {
+      handOfA = HANDS_A[which].hand;
+      readyA = readyPowers(handOfA);
+      [...switchA.children].forEach((el, i) => el.classList.toggle('on', i === which));
+      handA.innerHTML = handOfA.map(c => newCard(c)).join('') + '<span class="m-card-empty"></span>'.repeat(5 - handOfA.length);
+      document.getElementById('count-a').textContent = `${handOfA.length} / 5`;
+      document.getElementById('ready-a').textContent = readyA.length;
+      powersA.classList.toggle('many', readyA.length > 4);
+      powersA.innerHTML = readyA.map(p => `<button class="m-power"><span class="req">${chips(p.req)}</span><span class="name">${p.name}</span></button>`).join('');
+      powersA.scrollLeft = 0;
+      selectPowerA(null);
+    }
+    switchA.innerHTML = HANDS_A.map(h => `<button>${h.label}</button>`).join('');
+    switchA.addEventListener('click', (e) => {
+      const index = [...switchA.children].indexOf(e.target.closest('button'));
+      if (index >= 0) showHandA(index);
+    });
+    powersA.addEventListener('click', (e) => {
+      const btn = e.target.closest('.m-power');
+      if (!btn) return;
+      selectPowerA(btn.classList.contains('on') ? null : [...powersA.children].indexOf(btn));
+    });
+    showHandA(1);
+
+    // B : chaque carte porte le nom de son pouvoir ; un appui ouvre la bulle de ce qu'elle permet
+    const handB = document.getElementById('hand-b');
+    const bubbleB = document.getElementById('bubble-b');
+    const hintB = document.getElementById('hint-b');
+    handB.innerHTML = HAND.map(c => newCard(c, { power: true })).join('');
+    let openB = null;
+    function showBubble(index) {
+      openB = index;
+      [...handB.children].forEach((el, i) => el.classList.toggle('on', i === index));
+      hintB.textContent = index === null ? 'Touchez une carte pour jouer son pouvoir.' : 'Touchez-la encore pour la reposer.';
+      if (index === null) { bubbleB.hidden = true; return; }
+      const card = HAND[index];
+      const fam = FAMILIES[card.f];
+      const options = POWERS.filter(p => p.req.includes(card.f)).map((p) => {
+        // Cartes consommées : celles prévues, la carte touchée prenant la place de sa voisine de même famille
+        let used = p.cards || [];
+        if (p.cards && !used.includes(index)) {
+          const swap = used.find(i => HAND[i].f === card.f);
+          used = used.map(i => (i === swap ? index : i));
+        }
+        const others = used.filter(i => i !== index);
+        const withText = others.length ? ` Avec ${others.map(i => `${FAMILIES[HAND[i].f].label} ${HAND[i].v ?? ''}`.trim()).join(' et ')}.` : '';
+        return `<button class="m-opt"${p.cards ? '' : ' disabled'}><span class="req">${chips(p.req)}</span><span class="txt"><b>${p.name}</b><small>${p.cards ? p.text + withText : p.missing}</small></span>${p.cards ? `<span class="chev">${ic('chev', 7)}</span>` : ''}</button>`;
+      }).join('');
+      const keep = card.v === null
+        ? 'Le Joker ne se pose pas sur une parcelle.'
+        : `Ou gardez-la : posée sur une parcelle libre, elle l'achète pour ${100 + card.v * 50} pièces.`;
+      bubbleB.innerHTML = `<div class="m-bubble-head"><span class="type-chip ${fam.chip}">${ic(fam.icon, 14)}</span>${fam.label}${card.v === null ? '' : ` ${card.v}`}</div>${options}<div class="m-keep">${keep}</div>`;
+      bubbleB.hidden = false;
+    }
+    handB.addEventListener('click', (e) => {
+      const el = e.target.closest('.m-card');
+      if (!el) return;
+      const index = [...handB.children].indexOf(el);
+      showBubble(openB === index ? null : index);
+    });
+    showBubble(1);
+
+    // C : mêmes cartes, un repère sur celles qui peuvent servir
+    document.getElementById('hand-c').innerHTML = HAND.map(c => newCard(c, { ready: true })).join('');
+
+    // === Onglets (écran étroit) ===
+    for (const tabs of document.querySelectorAll('.e-tabs')) {
+      const grid = document.getElementById(tabs.dataset.for);
+      const items = [...grid.children];
+      const preferred = items.findIndex(it => it.querySelector('.e-pick'));
+      const select = (index) => {
+        items.forEach((it, i) => it.classList.toggle('on', i === index));
+        [...tabs.children].forEach((b, i) => b.classList.toggle('on', i === index));
+      };
+      items.forEach((it, i) => {
+        const b = document.createElement('button');
+        b.textContent = it.dataset.tab;
+        b.addEventListener('click', () => select(i));
+        tabs.appendChild(b);
+      });
+      select(Math.max(0, preferred));
+    }
+
+    hydrate();
+  </script>
+</body>
+</html>

@@ -8,8 +8,8 @@
 //   showDice(rolls, ms)             montre le résultat des dés
 //   animateMove(effect, ms)         -> Promise, déplacement d'une case à la suivante
 //   animateTeleport(effect, ms)     -> Promise, saut d'une case à une autre
-//   animateCubeBreak(effect, ms)    -> Promise, un Prize Cube se brise et paie son cavalier
-//   announce(event, ms, tileMs)     -> Promise, annonce une main ou une capture, puis montre les cases gagnées
+//   animateCubeBreak(effect, ms)    -> Promise, une Tirelire se brise et paie son cavalier
+//   announce(event, ms, tileMs)     -> Promise, annonce un pouvoir ou une capture, puis montre les parcelles gagnées
 //   ask(request, game)              -> Promise<choix>, décision d'un joueur humain
 //   cancelAsk()                     retire la décision posée (en ligne : le choix est arrivé d'ailleurs)
 //   showMessage(text)               -> Promise, message à valider
@@ -38,7 +38,7 @@ export const TIMING = {
   aiThink: 500,
   teleport: 700,
   cubeBreak: 900,
-  announce: 2200,     // annonce d'une main et son effet visuel
+  announce: 2200,     // annonce d'un pouvoir et son effet visuel
   roulette: 3200,     // roulette du Joker ou machine à sous, puis l'effet obtenu
   spotlight: 1700,    // arrivée d'un propriétaire sur une case gagnée à distance
 };

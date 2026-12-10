@@ -1,52 +1,53 @@
-// Cartes Commandes et mains (combinaisons de cartes). Module pur.
-// 4 types de cartes (Attaque, Magie, Divers, Joker), 10 mains.
+// Cartes et pouvoirs (combinaisons de cartes). Module pur.
+// 4 familles de cartes (Foudre, Élan, Bouclier, Joker), 10 pouvoirs.
+// Une carte n'a pas de nom propre : elle se résume à sa famille et à sa valeur (« Foudre 5 »).
 
 export const CardType = {
-  ATTACK: 'attack',
-  MAGIC: 'magic',
-  MISC: 'misc',
+  BOLT: 'bolt',     // Foudre : gêner les adversaires
+  DASH: 'dash',     // Élan : avancer plus loin
+  SHIELD: 'shield', // Bouclier : se protéger, choisir sa route
   JOKER: 'joker',
 };
 
 export const CARD_TYPE_LABELS = {
-  [CardType.ATTACK]: 'Attaque',
-  [CardType.MAGIC]: 'Magie',
-  [CardType.MISC]: 'Divers',
+  [CardType.BOLT]: 'Foudre',
+  [CardType.DASH]: 'Élan',
+  [CardType.SHIELD]: 'Bouclier',
   [CardType.JOKER]: 'Joker',
 };
 
-export const CARD_DEFINITIONS = [
-  // Attaque
-  { id: 'strike', name: 'Frappe', type: CardType.ATTACK, value: 2, description: 'Attaque basique.' },
-  { id: 'sliding_dash', name: 'Charge', type: CardType.ATTACK, value: 3, description: 'Charge rapide.' },
-  { id: 'blitz', name: 'Blitz', type: CardType.ATTACK, value: 4, description: 'Attaque puissante.' },
-  { id: 'sonic_blade', name: 'Lame Sonique', type: CardType.ATTACK, value: 5, description: 'Enchaînement rapide.' },
-  { id: 'ars_arcanum', name: 'Ars Arcanum', type: CardType.ATTACK, value: 6, description: 'Combo dévastateur.' },
-  { id: 'zantetsuken', name: 'Zantetsuken', type: CardType.ATTACK, value: 7, description: 'Coup mortel.' },
-  { id: 'quick_blitz', name: 'Blitz Éclair', type: CardType.ATTACK, value: 2, description: 'Attaque éclair.' },
-  { id: 'fire_dash', name: 'Charge Feu', type: CardType.ATTACK, value: 4, description: 'Charge enflammée.' },
-  { id: 'stun_edge', name: 'Lame Stun', type: CardType.ATTACK, value: 3, description: 'Coup étourdissant.' },
-  { id: 'meteor_crash', name: 'Meteor', type: CardType.ATTACK, value: 6, description: 'Impact météorique.' },
+// Ce que la famille permet, en une phrase (écran des règles, bulle d'une carte)
+export const CARD_TYPE_ROLES = {
+  [CardType.BOLT]: 'Gêne les adversaires.',
+  [CardType.DASH]: 'Fait avancer plus loin.',
+  [CardType.SHIELD]: 'Protège et laisse choisir sa route.',
+  [CardType.JOKER]: 'Tente la chance. Ne se pose pas sur une parcelle.',
+};
 
-  // Magie
-  { id: 'thunder', name: 'Foudre', type: CardType.MAGIC, value: 2, description: 'Magie de foudre.' },
-  { id: 'fire', name: 'Brasier', type: CardType.MAGIC, value: 2, description: 'Magie de feu.' },
-  { id: 'blizzard', name: 'Glacier', type: CardType.MAGIC, value: 2, description: 'Magie de glace.' },
-  { id: 'cure', name: 'Soin', type: CardType.MAGIC, value: 3, description: 'Magie de soin.' },
-  { id: 'magnet', name: 'Aimant', type: CardType.MAGIC, value: 2, description: 'Magie d\'attraction.' },
-  { id: 'aero', name: 'Aero', type: CardType.MAGIC, value: 2, description: 'Magie de vent.' },
-
-  // Divers
-  { id: 'block', name: 'Parade', type: CardType.MISC, value: 3, description: 'Technique défensive.' },
-  { id: 'dodge_roll', name: 'Roulade', type: CardType.MISC, value: 2, description: 'Esquive rapide.' },
-  { id: 'strike_raid', name: 'Raid Keyblade', type: CardType.MISC, value: 4, description: 'Lancer de Keyblade.' },
-  { id: 'shotlock', name: 'Shotlock', type: CardType.MISC, value: 5, description: 'Verrouillage de cible.' },
-
-  // Joker : ne peut pas être posé sur une case
-  { id: 'joker', name: 'Joker', type: CardType.JOKER, value: 0, description: 'Carte sauvage. Ne peut pas être posée sur une case.' },
+// Valeurs que l'on peut piocher dans chaque famille. C'est une table de tirage : une valeur
+// écrite deux fois sort deux fois plus souvent. L'ordre compte, il fixe le hasard d'une graine.
+const CARD_VALUES = [
+  [CardType.BOLT, [2, 3, 4, 5, 6, 7, 2, 4, 3, 6]],
+  [CardType.DASH, [2, 2, 2, 3, 2, 2]],
+  [CardType.SHIELD, [3, 2, 4, 5]],
+  [CardType.JOKER, [0]],
 ];
 
-// === Mains ===
+function cardOf(type, value) {
+  const joker = type === CardType.JOKER;
+  return {
+    id: joker ? type : `${type}${value}`,
+    name: joker ? CARD_TYPE_LABELS[type] : `${CARD_TYPE_LABELS[type]} ${value}`,
+    type,
+    value,
+  };
+}
+
+export const CARD_DEFINITIONS = CARD_VALUES.flatMap(([type, values]) => values.map(value => cardOf(type, value)));
+
+// === Pouvoirs ===
+// Les identifiants datent d'avant le changement de vocabulaire ; ils restent tels quels
+// (journaux de partie, statistiques).
 
 export const HandType = {
   STUN: 'stun',
@@ -64,75 +65,75 @@ export const HandType = {
 export const HAND_DEFINITIONS = [
   {
     type: HandType.STUN,
-    name: 'Stun',
-    description: 'Force un adversaire à passer son prochain tour.',
-    requiredCards: [{ type: CardType.ATTACK, count: 1 }],
+    name: 'Étourdir',
+    description: 'Un adversaire passe son prochain tour.',
+    requiredCards: [{ type: CardType.BOLT, count: 1 }],
     needsTarget: true,
   },
   {
     type: HandType.TWO_DICE,
-    name: 'Double Dé',
-    description: 'Lance 2 dés (déplacement de 2 à 12).',
-    requiredCards: [{ type: CardType.MAGIC, count: 1 }],
+    name: '2 dés',
+    description: 'Lancez 2 dés (de 2 à 12 cases).',
+    requiredCards: [{ type: CardType.DASH, count: 1 }],
     needsTarget: false,
   },
   {
     type: HandType.GP_PROTECTOR,
-    name: 'Protecteur GP',
-    description: 'Bloque la prochaine perte de GP (péage, dégâts…). Cumulable.',
-    requiredCards: [{ type: CardType.MISC, count: 1 }],
+    name: 'Bouclier',
+    description: 'Bloque votre prochaine perte de pièces (péage, dégâts…). Cumulable.',
+    requiredCards: [{ type: CardType.SHIELD, count: 1 }],
     needsTarget: false,
   },
   {
     type: HandType.NAVIGATOR,
-    name: 'Navigateur',
-    description: 'Permet d\'aller dans n\'importe quelle direction ce tour, y compris en arrière.',
-    requiredCards: [{ type: CardType.ATTACK, count: 2 }],
+    name: 'Boussole',
+    description: 'Ce tour, partez dans la direction de votre choix, même en arrière.',
+    requiredCards: [{ type: CardType.SHIELD, count: 2 }],
     needsTarget: false,
   },
   {
     type: HandType.THREE_DICE,
-    name: 'Triple Dé',
-    description: 'Lance 3 dés (déplacement de 3 à 18).',
-    requiredCards: [{ type: CardType.MAGIC, count: 2 }],
+    name: '3 dés',
+    description: 'Lancez 3 dés (de 3 à 18 cases).',
+    requiredCards: [{ type: CardType.DASH, count: 2 }],
     needsTarget: false,
   },
   {
     type: HandType.CONFUSE,
     name: 'Confusion',
-    description: 'Les adversaires partent au hasard aux intersections pendant 3 tours.',
-    requiredCards: [{ type: CardType.MISC, count: 2 }],
+    description: 'Pendant 3 tours, les adversaires partent au hasard aux croisements.',
+    requiredCards: [{ type: CardType.BOLT, count: 2 }],
     needsTarget: false,
   },
   {
     type: HandType.DOUBLE_TOLL,
-    name: 'Double Péage',
-    description: 'Les péages de vos cases sont doublés pendant 5 tours.',
-    requiredCards: [{ type: CardType.ATTACK, count: 3 }],
+    name: 'Péage ×2',
+    description: 'Les péages de vos parcelles sont doublés pendant 5 tours.',
+    requiredCards: [{ type: CardType.BOLT, count: 3 }],
     needsTarget: false,
   },
   {
     type: HandType.GP_MAGNET,
-    name: 'Aimant GP',
-    description: 'Rapporte des GP pour chaque case possédée par les adversaires.',
+    name: 'Aimant',
+    description: 'Rapporte des pièces pour chaque parcelle possédée par les adversaires.',
     requiredCards: [
-      { type: CardType.ATTACK, count: 1 },
-      { type: CardType.MAGIC, count: 1 },
-      { type: CardType.MISC, count: 1 },
+      { type: CardType.BOLT, count: 1 },
+      { type: CardType.DASH, count: 1 },
+      { type: CardType.SHIELD, count: 1 },
     ],
     needsTarget: false,
   },
   {
     type: HandType.JOKERS_FORTUNE,
-    name: 'Fortune du Joker',
-    description: 'Roulette : un effet au hasard, ou la capture d\'une case libre.',
+    name: 'Roulette',
+    description: 'Un effet au hasard, ou la capture d\'une parcelle libre.',
     requiredCards: [{ type: CardType.JOKER, count: 1 }],
     needsTarget: false,
   },
   {
     type: HandType.GOLDEN_CHANCE,
-    name: 'Chance Dorée',
-    description: 'Machine à sous : un effet puissant au hasard, ou la capture d\'une zone entière.',
+    name: 'Jackpot',
+    description: 'Un effet puissant au hasard, ou la capture d\'une zone entière.',
     requiredCards: [{ type: CardType.JOKER, count: 3 }],
     needsTarget: false,
   },
@@ -154,16 +155,16 @@ export function getAvailableHands(hand) {
   return HAND_DEFINITIONS.filter(handDef => canFormHand(hand, handDef));
 }
 
-// Vérifie qu'une liste d'identifiants de cartes correspond exactement à ce qu'exige la main
+// Vérifie qu'une liste de cartes correspond exactement à ce qu'exige le pouvoir
 function matchesRequirement(cards, handDef) {
   const total = handDef.requiredCards.reduce((n, req) => n + req.count, 0);
   if (cards.length !== total) return false;
   return handDef.requiredCards.every(req => cards.filter(c => c.type === req.type).length === req.count);
 }
 
-// Cartes consommées pour jouer une main.
+// Cartes dépensées pour jouer un pouvoir.
 // `preferredIds` : cartes choisies par le joueur ; si elles ne conviennent pas (ou sont absentes),
-// on prend les cartes de plus faible valeur, pour garder les meilleures à poser sur les cases.
+// on prend les cartes de plus faible valeur, pour garder les meilleures à poser sur les parcelles.
 export function selectCardsForHand(hand, handDef, preferredIds = null) {
   if (preferredIds && preferredIds.length > 0) {
     const chosen = hand.filter(c => preferredIds.includes(c.instanceId));
@@ -188,21 +189,25 @@ export function canPlaceOnTile(card) {
 // === Création et pioche ===
 // `nextId` : fonction qui fournit un identifiant d'instance unique dans la partie.
 
-export function createCard(cardId, nextId) {
-  const def = CARD_DEFINITIONS.find(c => c.id === cardId);
+export function createCard(type, value, nextId) {
+  const def = CARD_DEFINITIONS.find(c => c.type === type && c.value === value);
   if (!def) return null;
   return { ...def, instanceId: nextId() };
 }
 
-// Main de départ : 2 Attaque, 1 Magie, 1 Divers, 1 Joker
+// Cartes de départ : 2 Foudre, 1 Élan, 1 Bouclier, 1 Joker
+const STARTING_HAND = [
+  [CardType.BOLT, 2], [CardType.BOLT, 3], [CardType.DASH, 2], [CardType.SHIELD, 3], [CardType.JOKER, 0],
+];
+
 export function createStartingHand(nextId) {
-  return ['strike', 'sliding_dash', 'thunder', 'block', 'joker'].map(id => createCard(id, nextId));
+  return STARTING_HAND.map(([type, value]) => createCard(type, value, nextId));
 }
 
 const DRAW_WEIGHTS = [
-  [CardType.ATTACK, 0.40],
-  [CardType.MAGIC, 0.25],
-  [CardType.MISC, 0.20],
+  [CardType.BOLT, 0.40],
+  [CardType.DASH, 0.25],
+  [CardType.SHIELD, 0.20],
   [CardType.JOKER, 0.15],
 ];
 

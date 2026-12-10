@@ -1,4 +1,4 @@
-// Aimant GP : le joueur touche des GP pour chaque case possédée par ses adversaires. Des pièces en
+// Aimant : le joueur touche des pièces pour chaque parcelle possédée par ses adversaires. Des pièces en
 // pixel art quittent ces cases, viennent tourner autour de son pion en passant derrière lui, puis
 // se fondent en lui.
 //

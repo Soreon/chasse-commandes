@@ -36,7 +36,7 @@ const CUBE_TOP = DAMAGE_TILE_HEIGHT + TILE_SIZE;
 // posé au fond de cette cuvette : fond au plus bas, motif à mi-hauteur.
 // (`rim` est la profondeur de la cuvette ; les autres hauteurs sont mesurées depuis son fond)
 const RELIEF = { rim: 0.09, bg: 0.02, motif: 0.055, slot: 0.006 };
-const DICE_RELIEF_SCALE = 0.5;                       // creux moins profond sur le Prize Cube
+const DICE_RELIEF_SCALE = 0.5;                       // creux moins profond sur la Tirelire
 // Les personnages se tiennent dans la cuvette, à la hauteur du motif (et non sur le rebord)
 const TILE_STAND = TILE_HEIGHT - RELIEF.rim + RELIEF.motif;
 const CURRENT_PAWN_SCALE = 1.15;  // le personnage du joueur dont c'est le tour est un peu plus grand
@@ -90,7 +90,7 @@ function createToonGradient() {
 const easeInOut = k => (k < 0.5 ? 2 * k * k : 1 - ((-2 * k + 2) ** 2) / 2);
 const clamp01 = v => Math.max(0, Math.min(1, v));
 
-// Stun : part de l'effet prise par la foudre, puis moment où les étoiles se mettent à tourner
+// Étourdir : part de l'effet prise par la foudre, puis moment où les étoiles se mettent à tourner
 const STRIKE_SHARE = 0.42;
 const STUN_STARS_AT = 0.36;
 
@@ -123,7 +123,7 @@ export class Renderer3D {
     this.tokens = {};          // id de joueur -> { mesh, badge, badgeKey, baseY, animating }
     this.currentRing = null;
     this.currentPlayerId = null;
-    this._lightFactor = 1; // la foudre du Stun assombrit puis illumine la scène
+    this._lightFactor = 1; // la foudre d'Étourdir assombrit puis illumine la scène
 
     this._textures = {};
     this._labelTextures = new Map();
@@ -216,11 +216,11 @@ export class Renderer3D {
     this._unitBox = new THREE.BoxGeometry(1, 1, 1); // plaques des propriétaires et personnages, mis à l'échelle
     this._highlightGeom = new THREE.PlaneGeometry(TILE_SIZE, TILE_SIZE);
     this._highlightGeom.rotateX(-Math.PI / 2);
-    // Cases et Prize Cubes : arêtes arrondies, une seule géométrie partagée par tous
+    // Cases et Tirelires : arêtes arrondies, une seule géométrie partagée par tous
     this._shellGeometries = new Map();
     this._hullGeom = this._extrudeTile(null);
     this._slabGeom = new THREE.BoxGeometry(TILE_SIZE, SLAB_HEIGHT, TILE_SIZE);
-    this._cubeGeom = new RoundedBoxGeometry(TILE_SIZE, TILE_SIZE, TILE_SIZE, 3, 0.12); // Prize Cube sans image
+    this._cubeGeom = new RoundedBoxGeometry(TILE_SIZE, TILE_SIZE, TILE_SIZE, 3, 0.12); // Tirelire sans image
     this._reliefMaterial = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: this._toonGradient });
     this._reliefGeometries = new Map();
     this._arrowGeom = this._createArrowGeometry();
@@ -395,7 +395,7 @@ export class Renderer3D {
       this._placeBadge(token);
     }
 
-    // Étiquette des Prize Cubes libres
+    // Étiquette des Tirelires libres
     for (const cubeObj of Object.values(this.cubeObjs)) {
       if (!cubeObj.badge) continue;
       cubeObj.badge.visible = !cubeObj.animating;
@@ -556,7 +556,7 @@ export class Renderer3D {
   // Dessin d'une face, sculpté d'après son image : un petit pavé par pixel, dont la hauteur dépend
   // de son rôle (fond, motif, emplacement en creux) et la couleur du pixel. Posé sur y = 0 et
   // centré ; partagé par toutes les cases de même image.
-  // `withRim` : inclure l'anneau extérieur (dalles et Prize Cube). Sans lui, les pixels gardent
+  // `withRim` : inclure l'anneau extérieur (dalles et Tirelire). Sans lui, les pixels gardent
   // leur place sur la face : le rebord est fourni par le corps du cube.
   _reliefGeometry(key, art, faceSize, scale, withRim) {
     const cacheKey = `${key}|${faceSize}|${scale}|${withRim}`;
@@ -777,7 +777,7 @@ export class Renderer3D {
           // centre, et le dessin est posé au fond de la cuvette
           const geometry = art ? this._shellGeometry(art.size) : this._hullGeom;
           // Case Bonus : son flanc reprend le jaune de son motif. Sans cela, de côté, rien ne la
-          // distingue d'une case commande grise.
+          // distingue d'une parcelle grise.
           const accent = art && tile.type === TileType.BONUS ? art.motif : null;
           mesh = new THREE.Mesh(geometry, [this._plainMaterial(art ? art.rim : bodyColor), this._sideMaterial(bodyColor, accent)]);
           mesh.position.set(x, TILE_HEIGHT / 2, z);
@@ -1065,9 +1065,9 @@ export class Renderer3D {
     return box;
   }
 
-  // Prize Cube : un cube aux arêtes arrondies, d'un seul tenant, dont chaque face est creusée
+  // Tirelire : un cube aux arêtes arrondies, d'un seul tenant, dont chaque face est creusée
   // pour recevoir le dessin de l'image. Aucune pièce rapportée, donc aucune arête saillante.
-  // Retourne { frame, hull, inside } (géométries partagées par tous les Prize Cubes).
+  // Retourne { frame, hull, inside } (géométries partagées par toutes les Tirelires).
   _diceGeometries(art) {
     if (this._diceGeoms) return this._diceGeoms;
 
@@ -1199,14 +1199,14 @@ export class Renderer3D {
     if (player.confusedTurns > 0) parts.push(`❓${player.confusedTurns}`);
     if (player.gpProtector > 0) parts.push(`🛡️${player.gpProtector}`);
     if (player.doubleTollTurns > 0) parts.push(`×2`);
-    if (player.justiceTurns > 0) parts.push(`🦸${player.justiceTurns}`);
-    if (player.darkTurns > 0) parts.push(`🦹${player.darkTurns}`);
+    if (player.starTurns > 0) parts.push(`⭐${player.starTurns}`);
+    if (player.catTurns > 0) parts.push(`🐈${player.catTurns}`);
     return parts.join(' ');
   }
 
   // Position de repos du pion d'un joueur d'après l'état du jeu
   _tokenRestPosition(game, player) {
-    // Tous les pions d'une case portant un Prize Cube se tiennent dessus, chevaucheur ou non
+    // Tous les pions d'une case portant une Tirelire se tiennent dessus, cavalier ou non
     const cube = game.prizeCubes.find(c => c.tileId === player.position);
     const cubeObj = cube ? this.cubeObjs[cube.id] : null;
     const center = this.tileCenters[player.position];
@@ -1265,14 +1265,14 @@ export class Renderer3D {
 
   // === Animations ===
 
-  // Hauteur sur laquelle un pion se pose en arrivant sur une case : le dessus du Prize Cube
+  // Hauteur sur laquelle un pion se pose en arrivant sur une case : le dessus de la Tirelire
   // s'il y en a un (le joueur monte dessus), sinon le dessus de la case
   _standingHeight(tileId) {
     const hasCube = Object.values(this.cubeObjs).some(obj => obj.tileId === tileId);
     return hasCube ? CUBE_STAND : this.tileCenters[tileId].stand;
   }
 
-  // Déplacement d'une case à la suivante ; avec `cubeId`, le Prize Cube roule sous le pion
+  // Déplacement d'une case à la suivante ; avec `cubeId`, la Tirelire roule sous le pion
   animateMove({ playerId, from, to, cubeId }, durationMs) {
     const token = this.tokens[playerId];
     const target = this.tileCenters[to];
@@ -1376,7 +1376,7 @@ export class Renderer3D {
     });
   }
 
-  // Un Prize Cube se brise sous son cavalier : il éclate sur place pendant que le gain s'affiche,
+  // Une Tirelire se brise sous son cavalier : elle éclate sur place pendant que le gain s'affiche,
   // le pion retombe sur la case, puis le cube réapparaît à sa case d'origine.
   animateCubeBreak({ cubeId, playerId, sourceTileId, gp }, durationMs) {
     const cubeObj = this.cubeObjs[cubeId];
@@ -1394,7 +1394,7 @@ export class Renderer3D {
     if (token) token.animating = true;
 
     // Gain affiché au-dessus du cube, qui monte en s'effaçant
-    const shared = this._labelMaterial(`+${gp} GP`, { fg: '#ffd700' });
+    const shared = this._labelMaterial(`+${gp} 🪙`, { fg: '#ffd700' });
     const labelMaterial = shared.clone();
     const label = new THREE.Sprite(labelMaterial);
     label.scale.set(0.36 * shared.userData.aspect, 0.36, 1);
@@ -1529,7 +1529,7 @@ export class Renderer3D {
     return new THREE.Vector3(token.mesh.position.x, token.baseY + PAWN_HEIGHT + 0.12, token.mesh.position.z);
   }
 
-  // Joue l'effet d'une main. Les roulettes (Joker, Chance Dorée) enchaînent sur l'effet obtenu.
+  // Joue l'effet d'un pouvoir. Les roulettes (Roulette, Jackpot) enchaînent sur l'effet obtenu.
   playEffect(fx, playerId, durationMs) {
     if (!fx || !this.scene || !this._headOf(playerId)) return Promise.resolve();
 
@@ -1538,7 +1538,7 @@ export class Renderer3D {
     const split = fx.type === 'roulette' && fx.then ? 0.45 : 1;
     let second = null;
 
-    // La caméra va voir la cible d'un Stun (si elle suit le jeu)
+    // La caméra va voir la cible d'Étourdir (si elle suit le jeu)
     const stun = fx.type === 'stun' ? fx : (fx.then && fx.then.type === 'stun' ? fx.then : null);
     const stunHead = stun ? this._headOf(stun.targetId) : null;
 
@@ -1596,7 +1596,7 @@ export class Renderer3D {
     };
   }
 
-  // Aimant GP : des pièces quittent les cases adverses, viennent tourner autour du joueur, puis
+  // Aimant : des pièces quittent les parcelles adverses, viennent tourner autour du joueur, puis
   // se fondent en lui
   _fxMagnet(fx, playerId) {
     const token = this.tokens[playerId];
@@ -1622,7 +1622,7 @@ export class Renderer3D {
     };
   }
 
-  // Stun : une salve d'éclairs tombe du ciel sur le joueur visé, qui sursaute ; puis il reste
+  // Étourdir : une salve d'éclairs tombe du ciel sur le joueur visé, qui sursaute ; puis il reste
   // sonné, et une ronde d'étoiles tourne autour de sa tête pendant qu'il vacille
   _fxStun(targetId) {
     const token = this.tokens[targetId];
@@ -1696,7 +1696,7 @@ export class Renderer3D {
     };
   }
 
-  // Double Dé, Triple Dé : les dés tombent du ciel, rebondissent sur la case autour du joueur,
+  // 2 dés, 3 dés : les dés tombent du ciel, rebondissent sur la case autour du joueur,
   // puis sautent vers lui
   _fxDice(fx, playerId) {
     const token = this.tokens[playerId];
@@ -1726,7 +1726,7 @@ export class Renderer3D {
     return new THREE.Vector3(token.mesh.position.x, token.baseY + PAWN_HEIGHT * token.mesh.scale.x, token.mesh.position.z);
   }
 
-  // Protecteur GP : trois boucliers tournent autour du joueur, se resserrent et se fondent en lui
+  // Bouclier : trois boucliers tournent autour du joueur, se resserrent et se fondent en lui
   _fxShield(playerId) {
     const token = this.tokens[playerId];
     if (!token) return { update() {} };
@@ -1743,7 +1743,7 @@ export class Renderer3D {
     };
   }
 
-  // Navigateur : une boussole tombe sur la tête du joueur, son aiguille s'affole, puis quatre
+  // Boussole : une boussole tombe sur la tête du joueur, son aiguille s'affole, puis quatre
   // flèches filent sur le sol vers les cases voisines
   _fxNavigator(playerId) {
     const token = this.tokens[playerId];
@@ -1761,7 +1761,7 @@ export class Renderer3D {
     };
   }
 
-  // Double Péage : des pièces tournent autour du joueur, puis s'envolent chacune vers l'une de ses
+  // Péage ×2 : des pièces tournent autour du joueur, puis s'envolent chacune vers l'une de ses
   // cases, où jaillit un « ×2 »
   _fxDoubleToll(fx, playerId) {
     const token = this.tokens[playerId];
@@ -1791,8 +1791,8 @@ export class Renderer3D {
     };
   }
 
-  // Roulette qui précède l'effet tiré au sort. Fortune du Joker : des cartes tournent autour du
-  // joueur de plus en plus vite. Chance Dorée : trois rouleaux de machine à sous s'arrêtent l'un
+  // Roulette qui précède l'effet tiré au sort. Roulette : des cartes tournent autour du
+  // joueur de plus en plus vite. Jackpot : trois rouleaux de machine à sous s'arrêtent l'un
   // après l'autre au-dessus de lui.
   _fxRoulette(fx, playerId) {
     const token = this.tokens[playerId];

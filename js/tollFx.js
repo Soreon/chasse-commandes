@@ -1,4 +1,4 @@
-// Double Péage : pendant cinq tours, les péages des cases du joueur sont doublés. Des pièces en
+// Péage ×2 : pendant cinq tours, les péages des parcelles du joueur sont doublés. Des pièces en
 // pixel art tournent autour de son pion en passant derrière lui, puis s'envolent chacune vers
 // l'une de ses cases, où jaillit un « ×2 ».
 //

@@ -9,7 +9,7 @@
 //   2. les téléporteurs : portions droites remplacées par un pont, raccourcis entre deux cases
 //      qui se font face ;
 //   3. l'habillage : Départ, checkpoints éloignés les uns des autres, pistes de dégâts avec leur
-//      Prize Cube, cases spéciales, puis zones de cases commande ;
+//      Tirelire, cases spéciales, puis zones de parcelles ;
 //   4. le contrôle : le plateau doit passer checkBoard ; parmi plusieurs essais, on garde celui
 //      dont les proportions s'écartent le moins de celles des plateaux de référence.
 
@@ -321,7 +321,7 @@ function addShortcut(skeleton, rng) {
   return false;
 }
 
-// Charpente complète -> grille (cases commande et téléporteurs) recadrée, ou null si le nombre
+// Charpente complète -> grille (parcelles et téléporteurs) recadrée, ou null si le nombre
 // de cases visé n'a pas pu être atteint
 function buildLayout(rng, preset) {
   const skeleton = createSkeleton(preset.side);
@@ -442,7 +442,7 @@ function dressBoard(grid, rng, preset, profile) {
     role[marks[i + 1]] = { type: 'checkpoint', color };
   });
 
-  // Pistes de dégâts : des portions de couloir (cases à deux sorties), chacune avec son Prize Cube
+  // Pistes de dégâts : des portions de couloir (cases à deux sorties), chacune avec sa Tirelire
   const blocked = new Set();
   const corridors = () => {
     const inCorridor = id => role[id] === null && neighbours[id].length === 2 && !blocked.has(id);
@@ -500,7 +500,7 @@ function dressBoard(grid, rng, preset, profile) {
     damageLeft -= length;
   }
 
-  // Cases spéciales, réparties sur le plateau. On garde assez de cases commande pour rester
+  // Cases spéciales, réparties sur le plateau. On garde assez de parcelles pour rester
   // dans les proportions de référence.
   let spare = freeIds().length - Math.ceil(total * (profile.commandShare.min + 0.03));
   const place = (count, cell) => {

@@ -24,10 +24,19 @@ import {
   createPlayer, calculateNetWorth, removeCardFromHand, allCheckpointsVisited, resetCheckpoints,
 } from './player.js';
 
-export const SAVE_VERSION = 1;
+// 2 : cartes par famille et valeur (Foudre, Élan, Bouclier), compagnons et pie voleuse renommés
+export const SAVE_VERSION = 2;
 
-// Plateaux dont la case Événement est le Keyblade Glider (téléportation au choix)
-export const GLIDER_BOARDS = ['Keyblade', 'Secret'];
+// Ce que déclenche la case Événement d'un plateau (son champ `event`).
+// Sans ce champ, la case rapporte simplement des pièces.
+export const BoardEvent = {
+  BALLOON: 'balloon', // Montgolfière : se poser sur la case de son choix
+  MARKET: 'market',   // Jour de marché : un dé × une somme
+  MAGPIE: 'magpie',   // Pie voleuse : prend des pièces aux adversaires pendant quelques tours
+  FEAST: 'feast',     // Fête du village : une prime par parcelle possédée
+  GUST: 'gust',       // Bourrasque : envoyer un adversaire sur la case de son choix
+  HONEY: 'honey',     // Miel sauvage : des pots de miel à ramasser
+};
 
 const CHECKPOINT_LABELS = { red: 'rouge', blue: 'bleu', yellow: 'jaune', green: 'vert' };
 
@@ -36,6 +45,9 @@ export class Game {
   constructor({ boardEntry, boardName = '', players, gpGoal = 7500, seed = 1 }) {
     this.boardEntry = boardEntry;
     this.boardName = boardName;
+    this.boardEvent = boardEntry?.event || null;
+    // Compagnons (Bonne étoile, Chat noir) : présents sauf si le plateau les écarte
+    this.companions = boardEntry?.companions !== false;
     this.gpGoal = gpGoal;
     this.seed = seed >>> 0;
     this.rng = createRng(this.seed);
@@ -57,7 +69,7 @@ export class Game {
     this.tiles = this.boardData.tiles;
     this.startTileId = this.boardData.startTileId;
 
-    // Cases Bonus : une carte y est déjà posée. On achète la case sans rien dépenser de sa main.
+    // Cases Bonus : une carte y est déjà posée. On achète la case sans rien poser de sa main.
     const presets = CARD_DEFINITIONS.filter(c => canPlaceOnTile(c) && c.value >= RULES.bonusMinCardValue);
     for (const tile of this.tiles) {
       if (tile.type === TileType.BONUS) {
@@ -73,9 +85,9 @@ export class Game {
 
     this.currentPlayerIndex = 0;
     this.turnNumber = 1;
-    this.activeHandEffect = null; // main en cours d'effet pour ce tour (dés, Navigateur)
+    this.activeHandEffect = null; // pouvoir en cours d'effet pour ce tour (dés, Boussole)
 
-    // Prize Cubes : un par case de dégâts marquée `hasDice`
+    // Tirelires (`prizeCubes`, « cube » dans le code) : une par case de dégâts marquée `hasDice`
     this.prizeCubes = this.tiles
       .filter(t => t.type === TileType.DAMAGE && t.hasDice)
       .map((t, i) => ({
@@ -88,7 +100,7 @@ export class Game {
       }));
 
     this.honeyPots = [];      // { tileId, isGood }
-    this.sparkyEffect = null; // { playerId, turnsLeft }
+    this.magpieEffect = null; // Pie voleuse : { playerId, turnsLeft }
 
     this.over = false;
     this.winnerId = null;
@@ -96,7 +108,7 @@ export class Game {
 
     this.pending = null;
     this.events = [];
-    // Mouvements de GP par origine et compteurs d'actions (pour la simulation et l'équilibrage)
+    // Mouvements de pièces (`gp` dans le code) par origine et compteurs d'actions (pour la simulation et l'équilibrage)
     this.stats = { flow: {}, count: {} };
 
     this._gen = null;
@@ -146,12 +158,12 @@ export class Game {
     return this.players[this.currentPlayerIndex];
   }
 
-  get captainJusticeActive() {
-    return this.players.some(p => p.justiceTurns > 0);
+  get starActive() {
+    return this.players.some(p => p.starTurns > 0);
   }
 
-  get captainDarkActive() {
-    return this.players.some(p => p.darkTurns > 0);
+  get catActive() {
+    return this.players.some(p => p.catTurns > 0);
   }
 
   netWorth(player) {
@@ -195,8 +207,8 @@ export class Game {
         confusedTurns: p.confusedTurns,
         gpProtector: p.gpProtector,
         doubleTollTurns: p.doubleTollTurns,
-        justiceTurns: p.justiceTurns,
-        darkTurns: p.darkTurns,
+        starTurns: p.starTurns,
+        catTurns: p.catTurns,
         boosterPercent: p.boosterPercent,
         eliminated: p.eliminated,
       })),
@@ -205,7 +217,7 @@ export class Game {
       })),
       cubes: this.prizeCubes.map(c => ({ id: c.id, tile: c.tileId, counter: c.counter, gp: c.accumulatedGP, rider: c.riderId })),
       honeyPots: this.honeyPots.map(p => `${p.tileId}:${p.isGood ? 'bon' : 'piège'}`),
-      sparky: this.sparkyEffect,
+      magpie: this.magpieEffect,
     };
   }
 
@@ -234,7 +246,7 @@ export class Game {
       tiles: this.tiles.map(t => ({ owner: t.owner, level: t.level, cardPlaced: t.cardPlaced, presetCard: t.presetCard })),
       prizeCubes: this.prizeCubes,
       honeyPots: this.honeyPots,
-      sparkyEffect: this.sparkyEffect,
+      magpieEffect: this.magpieEffect,
       stats: this.stats,
     }));
   }
@@ -259,7 +271,7 @@ export class Game {
     updateAllTolls(game.tiles);
     game.prizeCubes = data.prizeCubes;
     game.honeyPots = data.honeyPots;
-    game.sparkyEffect = data.sparkyEffect;
+    game.magpieEffect = data.magpieEffect;
     game.stats = data.stats || { flow: {}, count: {} };
     game._restored = true;
     // Le journal d'une partie reprise repart de la sauvegarde, pas du début de la partie
@@ -280,7 +292,7 @@ export class Game {
   }
 
   // Annonce à montrer à l'écran : qui fait quoi, et avec quel effet.
-  // `tileIds` : cases qui changent de mains à distance (l'interface s'y rend et montre l'arrivée
+  // `tileIds` : parcelles qui changent de mains à distance (l'interface s'y rend et montre l'arrivée
   // du nouveau propriétaire). `random` : effet tiré au hasard, que même son auteur découvre.
   // `fx` : effet visuel à jouer pendant l'annonce ({ type, ... }, voir la vue 3D).
   _announce(player, icon, title, text, { tileIds = null, random = false, fx = null } = {}) {
@@ -348,7 +360,7 @@ export class Game {
     if (this._restored) {
       this.log('Partie reprise.');
     } else {
-      this.log(`Partie lancée ! Objectif : ${this.gpGoal} GP de fortune.`);
+      this.log(`Partie lancée ! Objectif : ${this.gpGoal} pièces de fortune.`);
     }
 
     while (!this.over) {
@@ -383,7 +395,7 @@ export class Game {
   *_playTurn(player) {
     this.activeHandEffect = null;
 
-    // 1. Main de cartes (facultative, une seule par tour), puis lancer
+    // 1. Pouvoir (facultatif, un seul par tour), puis lancer
     let handPlayed = false;
     for (;;) {
       const hands = handPlayed ? [] : getAvailableHands(player.hand).map(h => h.type);
@@ -414,7 +426,7 @@ export class Game {
     yield* this._endTurn(player);
   }
 
-  // === Mains de cartes ===
+  // === Pouvoirs ===
 
   _playHand(player, choice) {
     const handDef = getHandDef(choice.handType);
@@ -438,14 +450,14 @@ export class Game {
 
   _confuseOpponents(player) {
     for (const p of this.opponentsOf(player)) p.confusedTurns = RULES.confuseTurns;
-    return `Ses adversaires partiront au hasard aux intersections pendant ${RULES.confuseTurns} tours.`;
+    return `Ses adversaires partiront au hasard aux croisements pendant ${RULES.confuseTurns} tours.`;
   }
 
   _gpMagnet(player) {
     const enemyTiles = this.tiles.filter(t => t.owner !== null && t.owner !== player.id).length;
     const gain = enemyTiles * RULES.gpMagnetPerTile;
     this._gain(player, gain, 'magnet');
-    return `+${gain} GP (${enemyTiles} case${enemyTiles > 1 ? 's' : ''} adverse${enemyTiles > 1 ? 's' : ''}).`;
+    return `+${gain} pièces (${enemyTiles} parcelle${enemyTiles > 1 ? 's' : ''} adverse${enemyTiles > 1 ? 's' : ''}).`;
   }
 
   _doubleToll(player) {
@@ -455,7 +467,7 @@ export class Game {
 
   _protect(player) {
     player.gpProtector++;
-    return 'Sa prochaine perte de GP sera bloquée.';
+    return 'Sa prochaine perte de pièces sera bloquée.';
   }
 
   _extraDice(count) {
@@ -463,7 +475,7 @@ export class Game {
     return `${count} dés ce tour.`;
   }
 
-  // Effets visuels des mains (joués par l'interface pendant l'annonce)
+  // Effets visuels des pouvoirs (joués par l'interface pendant l'annonce)
   _fxStun(target) {
     return { type: 'stun', targetId: target.id };
   }
@@ -550,7 +562,7 @@ export class Game {
     this._announce(player, icon, handDef.name, text, options);
   }
 
-  // Roulette du Joker : un effet au hasard.
+  // Roulette (1 Joker) : un effet au hasard.
   // Retourne { text, options, fx } : la phrase, les options d'annonce et l'effet visuel du résultat.
   _resolveJokersFortune(player) {
     const random = { random: true };
@@ -559,34 +571,34 @@ export class Game {
         const targets = this.opponentsOf(player);
         if (targets.length === 0) return { text: 'Rien ne se passe.', options: random, fx: null };
         const target = this.rng.pick(targets);
-        return { text: `Stun ! ${this._stun(target)}`, options: random, fx: this._fxStun(target) };
+        return { text: `Étourdir ! ${this._stun(target)}`, options: random, fx: this._fxStun(target) };
       }
       case 1:
-        return { text: `Double Dé ! ${this._extraDice(2)}`, options: random, fx: { type: 'dice', count: 2 } };
+        return { text: this._extraDice(2), options: random, fx: { type: 'dice', count: 2 } };
       case 2:
-        return { text: `Protecteur GP ! ${this._protect(player)}`, options: random, fx: { type: 'shield' } };
+        return { text: `Bouclier ! ${this._protect(player)}`, options: random, fx: { type: 'shield' } };
       case 3: {
         const fx = this._fxMagnet(player);
-        return { text: `Aimant GP ! ${this._gpMagnet(player)}`, options: random, fx };
+        return { text: `Aimant ! ${this._gpMagnet(player)}`, options: random, fx };
       }
       default: {
         const free = this.tiles.filter(t => t.type === TileType.NORMAL && t.owner === null);
         if (free.length === 0) {
           this._gain(player, RULES.jokerNoTileGP, 'event');
-          return { text: `+${RULES.jokerNoTileGP} GP.`, options: random, fx: { type: 'magnet', tileIds: [] } };
+          return { text: `+${RULES.jokerNoTileGP} pièces.`, options: random, fx: { type: 'magnet', tileIds: [] } };
         }
         const target = this.rng.pick(free);
         target.owner = player.id;
         target.level = 1;
         target.cardPlaced = null;
         updateAllTolls(this.tiles);
-        // La capture elle-même est montrée ensuite, sur la case
-        return { text: `Capture de la case libre n° ${target.id} !`, options: { random: true, tileIds: [target.id] }, fx: null };
+        // La capture elle-même est montrée ensuite, sur la parcelle
+        return { text: `Capture de la parcelle libre n° ${target.id} !`, options: { random: true, tileIds: [target.id] }, fx: null };
       }
     }
   }
 
-  // Machine à sous : un effet puissant au hasard. Même retour que la roulette du Joker.
+  // Jackpot (3 Jokers) : un effet puissant au hasard. Même retour que la Roulette.
   _resolveGoldenChance(player) {
     const random = { random: true };
     switch (this.rng.int(4)) {
@@ -595,7 +607,7 @@ export class Game {
         const capturable = (this.boardData.zones || []).filter(z => zoneTilesOf(z).some(t => t.owner !== player.id));
         if (capturable.length === 0) {
           this._gain(player, RULES.goldenNoZoneGP, 'event');
-          return { text: `Jackpot ! +${RULES.goldenNoZoneGP} GP.`, options: random, fx: { type: 'magnet', tileIds: [] } };
+          return { text: `Pactole ! +${RULES.goldenNoZoneGP} pièces.`, options: random, fx: { type: 'magnet', tileIds: [] } };
         }
         const zone = this.rng.pick(capturable);
         for (const t of zoneTilesOf(zone)) {
@@ -610,9 +622,9 @@ export class Game {
         };
       }
       case 1:
-        return { text: `Triple Dé ! ${this._extraDice(3)}`, options: random, fx: { type: 'dice', count: 3 } };
+        return { text: this._extraDice(3), options: random, fx: { type: 'dice', count: 3 } };
       case 2:
-        return { text: `Double Péage ! ${this._doubleToll(player)}`, options: random, fx: this._fxDoubleToll(player) };
+        return { text: `Péage ×2 ! ${this._doubleToll(player)}`, options: random, fx: this._fxDoubleToll(player) };
       default: {
         const fx = this._fxConfuse(player);
         return { text: `Confusion générale ! ${this._confuseOpponents(player)}`, options: random, fx };
@@ -626,7 +638,7 @@ export class Game {
     let cubeBrokeOnArrival = false;
 
     for (let remaining = steps; remaining > 0; remaining--) {
-      // Le Navigateur lève l'interdiction de demi-tour
+      // La Boussole lève l'interdiction de demi-tour
       const lastDir = this.activeHandEffect === HandType.NAVIGATOR ? null : player.lastDirection;
       const moves = getAvailableMoves(this.tiles, player.position, lastDir);
       if (moves.length === 0) break;
@@ -644,7 +656,7 @@ export class Game {
 
       const from = player.position;
       const toTile = this.tiles[move.tileId];
-      // Le dé repart avec celui qui bouge : si un cube est sur la case de départ, on l'emporte
+      // La Tirelire repart avec celui qui bouge : si un cube est sur la case de départ, on l'emporte
       // (celui qui le chevauchait jusque-là en tombe) à condition de rester sur la piste de dégâts
       let ridden = this.cubeOf(player.id);
       if (!ridden && toTile.type === TileType.DAMAGE) ridden = this._takeCubeAt(player, from);
@@ -653,7 +665,7 @@ export class Game {
       // Quitter la piste de dégâts fait descendre du cube (il reste sur place)
       if (ridden && !carriesCube) {
         ridden.riderId = null;
-        this.log(`${player.name} quitte la piste de dégâts et descend du Prize Cube.`);
+        this.log(`${player.name} quitte la piste de dégâts et descend de la Tirelire.`);
       }
 
       yield this._effect('move', { playerId: player.id, from, to: move.tileId, cubeId: carriesCube ? ridden.id : null });
@@ -686,7 +698,7 @@ export class Game {
         if (this.over) break;
       }
 
-      this._checkCaptainTransfer(player);
+      this._checkCompanionTransfer(player);
     }
 
     return { cubeBrokeOnArrival };
@@ -698,7 +710,7 @@ export class Game {
     const free = this.freeCubeAt(tileId);
     if (!free) return false;
     free.riderId = player.id;
-    this.log(`${player.name} monte sur le Prize Cube ! (${free.counter} pas restant${free.counter > 1 ? 's' : ''})`, 'important');
+    this.log(`${player.name} monte sur la Tirelire ! (${free.counter} pas restant${free.counter > 1 ? 's' : ''})`, 'important');
     return true;
   }
 
@@ -709,19 +721,19 @@ export class Game {
     if (!cube) return null;
     if (cube.riderId !== null) {
       const previous = this.players[cube.riderId];
-      this.log(`${player.name} emporte le Prize Cube et fait tomber ${previous.name} !`, 'important');
+      this.log(`${player.name} emporte la Tirelire et fait tomber ${previous.name} !`, 'important');
       this._applyDamagePenalty(previous);
     }
     cube.riderId = player.id;
-    this.log(`${player.name} chevauche le Prize Cube ! (${cube.accumulatedGP} GP, ${cube.counter} pas restant${cube.counter > 1 ? 's' : ''})`, 'important');
+    this.log(`${player.name} chevauche la Tirelire ! (${cube.accumulatedGP} pièces, ${cube.counter} pas restant${cube.counter > 1 ? 's' : ''})`, 'important');
     return cube;
   }
 
   _breakCube(player, cube) {
     const gp = cube.accumulatedGP;
     this._gain(player, gp, 'cube');
-    this.log(`Le Prize Cube se brise ! ${player.name} reçoit ${gp} GP accumulés !`, 'important');
-    this.notif('💎', `Prize Cube ! +${gp} GP`, 'positive');
+    this.log(`La Tirelire se brise ! ${player.name} reçoit les ${gp} pièces qu'elle contenait !`, 'important');
+    this.notif('💎', `Tirelire ! +${gp} pièces`, 'positive');
 
     cube.riderId = null;
     cube.tileId = cube.sourceTileId;
@@ -740,15 +752,15 @@ export class Game {
       player.hand.push(...this._drawCards(1));
       extra = ' +1 carte';
     }
-    this.log(`${player.name} active le checkpoint ${CHECKPOINT_LABELS[color]} ! +${RULES.checkpointBonus} GP${extra}`);
-    this.notif('🚩', `Checkpoint ${CHECKPOINT_LABELS[color]} ! +${RULES.checkpointBonus} GP`, 'positive');
+    this.log(`${player.name} active le checkpoint ${CHECKPOINT_LABELS[color]} ! +${RULES.checkpointBonus} pièces${extra}`);
+    this.notif('🚩', `Checkpoint ${CHECKPOINT_LABELS[color]} ! +${RULES.checkpointBonus} pièces`, 'positive');
   }
 
   // Passage ou arrêt sur la case Départ : bonus, tour complet, puis victoire éventuelle
   _reachStart(player, stopping) {
     const bonus = stopping ? RULES.startStopBonus : RULES.startPassBonus;
     this._gain(player, bonus, 'start');
-    this.log(`${player.name} ${stopping ? 's\'arrête sur' : 'passe par'} le Départ ! +${bonus} GP.`, stopping ? 'important' : '');
+    this.log(`${player.name} ${stopping ? 's\'arrête sur' : 'passe par'} le Départ ! +${bonus} pièces.`, stopping ? 'important' : '');
 
     if (allCheckpointsVisited(player)) {
       this._gain(player, RULES.lapBonus, 'lap');
@@ -756,8 +768,8 @@ export class Game {
       if (missing > 0) player.hand.push(...this._drawCards(missing));
       resetCheckpoints(player);
       this._count('lap');
-      this.log(`Bonus de tour ! ${player.name} gagne ${RULES.lapBonus} GP et sa main est complétée.`, 'important');
-      this.notif('⭐', `Bonus de tour ! +${RULES.lapBonus} GP`, 'positive');
+      this.log(`Bonus de tour ! ${player.name} gagne ${RULES.lapBonus} pièces et sa main est complétée.`, 'important');
+      this.notif('⭐', `Bonus de tour ! +${RULES.lapBonus} pièces`, 'positive');
     }
 
     if ((stopping || RULES.winOnPass) && this.netWorth(player) >= this.gpGoal) {
@@ -771,12 +783,12 @@ export class Game {
     const [pot] = this.honeyPots.splice(idx, 1);
     if (pot.isGood) {
       this._gain(player, RULES.honeyGoodGP, 'honey');
-      this.log(`${player.name} trouve du miel ! +${RULES.honeyGoodGP} GP !`, 'important');
-      this.notif('🍯', `Miel ! +${RULES.honeyGoodGP} GP`, 'positive');
+      this.log(`${player.name} trouve du miel ! +${RULES.honeyGoodGP} pièces !`, 'important');
+      this.notif('🍯', `Miel ! +${RULES.honeyGoodGP} pièces`, 'positive');
     } else {
       this._gain(player, RULES.honeyBadGP, 'honey');
-      this.log(`${player.name} dérange les abeilles ! ${RULES.honeyBadGP} GP !`, 'negative');
-      this.notif('🐝', `Abeilles ! ${RULES.honeyBadGP} GP`, 'negative');
+      this.log(`${player.name} dérange les abeilles ! ${RULES.honeyBadGP} pièces !`, 'negative');
+      this.notif('🐝', `Abeilles ! ${RULES.honeyBadGP} pièces`, 'negative');
     }
   }
 
@@ -833,14 +845,14 @@ export class Game {
   *_landOnFreeTile(player, tile) {
     const placeable = player.hand.filter(canPlaceOnTile);
     if (placeable.length === 0) {
-      this.log(`${player.name} n'a pas de carte à poser sur cette case.`);
+      this.log(`${player.name} n'a pas de carte à poser sur cette parcelle.`);
       return;
     }
     const options = placeable
       .map(card => ({ cardId: card.instanceId, cost: getBuyCost(tile, card) }))
       .filter(o => o.cost <= player.gp);
     if (options.length === 0) {
-      this.log(`${player.name} n'a pas assez de GP pour acheter cette case.`);
+      this.log(`${player.name} n'a pas assez de pièces pour acheter cette parcelle.`);
       return;
     }
 
@@ -859,8 +871,8 @@ export class Game {
     tile.level = 1;
     updateAllTolls(this.tiles);
     this._count('buy');
-    this.log(`${player.name} achète la case ${tile.id} pour ${cost} GP${card ? ` (${card.name} posée)` : ''}.`, 'important');
-    this.notif('🏠', `Case achetée ! −${cost} GP`, 'info');
+    this.log(`${player.name} achète la parcelle ${tile.id} pour ${cost} pièces${card ? ` (${card.name} posée)` : ''}.`, 'important');
+    this.notif('🏠', `Parcelle achetée ! −${cost} pièces`, 'info');
   }
 
   *_landOnOwnTile(player, tile) {
@@ -874,8 +886,8 @@ export class Game {
     tile.level++;
     updateAllTolls(this.tiles);
     this._count('upgrade');
-    this.log(`${player.name} améliore la case ${tile.id} au niveau ${tile.level} pour ${cost} GP.`);
-    this.notif('⬆️', `Niveau ${tile.level} ! −${cost} GP`, 'info');
+    this.log(`${player.name} améliore la parcelle ${tile.id} au niveau ${tile.level} pour ${cost} pièces.`);
+    this.notif('⬆️', `Niveau ${tile.level} ! −${cost} pièces`, 'info');
   }
 
   *_landOnEnemyTile(player, tile) {
@@ -884,8 +896,8 @@ export class Game {
 
     if (player.gpProtector > 0) {
       player.gpProtector--;
-      this.log(`Protecteur GP : ${player.name} ne paie pas le péage.`, 'important');
-      this.notif('🛡️', 'Protecteur GP ! Péage bloqué !', 'positive');
+      this.log(`Bouclier : ${player.name} ne paie pas le péage.`, 'important');
+      this.notif('🛡️', 'Bouclier ! Péage bloqué !', 'positive');
       return;
     }
 
@@ -898,8 +910,8 @@ export class Game {
         tile.level = 1;
         updateAllTolls(this.tiles);
         this._count('buyout');
-        this.log(`${player.name} rachète de force la case ${tile.id} à ${owner.name} pour ${buyoutCost} GP !`, 'important');
-        this.notif('⚔️', `Rachat forcé ! −${buyoutCost} GP`, 'negative');
+        this.log(`${player.name} rachète de force la parcelle ${tile.id} à ${owner.name} pour ${buyoutCost} pièces !`, 'important');
+        this.notif('⚔️', `Rachat forcé ! −${buyoutCost} pièces`, 'negative');
         return;
       }
     }
@@ -915,17 +927,17 @@ export class Game {
   _payToll(player, owner, toll) {
     this._transfer(player, owner, toll, 'toll');
     this._count('toll');
-    this.log(`${player.name} paie ${toll} GP de péage à ${owner.name}.`, 'negative');
-    this.notif('💰', `${player.name} paie ${toll} GP à ${owner.name}`, 'negative');
+    this.log(`${player.name} paie ${toll} pièces de péage à ${owner.name}.`, 'negative');
+    this.notif('💰', `${player.name} paie ${toll} pièces à ${owner.name}`, 'negative');
   }
 
   // Case Bonus libre : elle porte déjà une carte, on achète la case sans rien poser de sa main.
-  // Une fois achetée, elle se comporte comme une case commande (péage, amélioration, rachat).
+  // Une fois achetée, elle se comporte comme une parcelle (péage, amélioration, rachat).
   *_landOnFreeBonus(player, tile) {
     const card = tile.presetCard;
     const cost = getBuyCost(tile, card);
     if (player.gp < cost) {
-      this.log(`Case Bonus (${card.name}) à ${cost} GP : ${player.name} n'a pas assez de GP.`);
+      this.log(`Case Bonus (${card.name}) à ${cost} pièces : ${player.name} n'a pas assez de pièces.`);
       return;
     }
 
@@ -936,36 +948,36 @@ export class Game {
 
   *_landOnDamage(player, tile) {
     if (this.cubeOf(player.id)) {
-      this.log(`${player.name} est en sécurité sur le Prize Cube.`);
+      this.log(`${player.name} est en sécurité sur la Tirelire.`);
       return;
     }
     if (this._boardCubeAt(player, tile.id)) return;
     if (this.prizeCubes.some(c => c.tileId === tile.id)) {
-      this.log(`${player.name} se tient sur le Prize Cube, à l'abri des dégâts.`);
+      this.log(`${player.name} se tient sur la Tirelire, à l'abri des dégâts.`);
       return;
     }
 
     const blocked = player.gpProtector > 0;
     const damage = this._applyDamagePenalty(player);
     if (blocked) {
-      this.notif('🛡️', 'Protecteur GP ! Dégâts bloqués !', 'positive');
-      yield this._message(player, 'Protecteur GP ! Dégâts bloqués !');
+      this.notif('🛡️', 'Bouclier ! Dégâts bloqués !', 'positive');
+      yield this._message(player, 'Bouclier ! Dégâts bloqués !');
     } else {
-      this.notif('💥', `${player.name} −${damage} GP`, 'negative');
-      yield this._message(player, `Dégâts ! −${damage} GP`);
+      this.notif('💥', `${player.name} −${damage} pièces`, 'negative');
+      yield this._message(player, `Dégâts ! −${damage} pièces`);
     }
   }
 
-  // Dégâts subis sur la piste (bloqués par un Protecteur GP). Retourne le montant perdu.
+  // Dégâts subis sur la piste (bloqués par un Bouclier). Retourne le montant perdu.
   _applyDamagePenalty(player) {
     if (player.gpProtector > 0) {
       player.gpProtector--;
-      this.log(`Protecteur GP : ${player.name} ne subit pas de dégâts.`, 'important');
+      this.log(`Bouclier : ${player.name} ne subit pas de dégâts.`, 'important');
       return 0;
     }
     const damage = RULES.damageMin + this.rng.int(RULES.damageSpread);
     this._gain(player, -damage, 'damage');
-    this.log(`${player.name} perd ${damage} GP sur la piste de dégâts !`, 'negative');
+    this.log(`${player.name} perd ${damage} pièces sur la piste de dégâts !`, 'negative');
     return damage;
   }
 
@@ -974,62 +986,60 @@ export class Game {
     const bonus = Math.floor(Math.max(0, player.gp) * percent / 100);
     this._gain(player, bonus, 'booster');
     player.boosterPercent = RULES.boosterStart;
-    this.log(`Case Booster ! Multiplicateur de ${percent} % : +${bonus} GP.`, 'important');
-    this.notif('🚀', `Booster ${percent} % ! +${bonus} GP`, 'positive');
-    yield this._message(player, `Booster ${percent} % : +${bonus} GP`);
+    this.log(`Case Booster ! Multiplicateur de ${percent} % : +${bonus} pièces.`, 'important');
+    this.notif('🚀', `Booster ${percent} % ! +${bonus} pièces`, 'positive');
+    yield this._message(player, `Booster ${percent} % : +${bonus} pièces`);
   }
 
   // === Événements de plateau ===
 
   *_landOnEvent(player) {
-    // Captain Justice / Dark (pas sur le plateau Toon)
-    if (this.boardName !== 'Toon' && this.rng.chance(RULES.captainChance)) {
-      const justice = this.rng.chance(0.5);
-      if (justice && !this.captainJusticeActive) {
-        player.justiceTurns = RULES.captainTurns;
-        this.log(`Captain Justice rejoint ${player.name} pour ${RULES.captainTurns} tours !`, 'important');
-        this.notif('🦸', `Captain Justice rejoint ${player.name} !`, 'positive');
-        yield this._message(player, 'Captain Justice vous rejoint !');
+    // Un compagnon peut s'inviter : Bonne étoile ou Chat noir, un seul de chaque à la fois
+    if (this.companions && this.rng.chance(RULES.companionChance)) {
+      const lucky = this.rng.chance(0.5);
+      if (lucky && !this.starActive) {
+        player.starTurns = RULES.companionTurns;
+        this.log(`Une bonne étoile suit ${player.name} pendant ${RULES.companionTurns} tours !`, 'important');
+        this.notif('⭐', `Bonne étoile pour ${player.name} !`, 'positive');
+        yield this._message(player, 'Une bonne étoile vous suit !');
         return;
       }
-      if (!justice && !this.captainDarkActive) {
-        player.darkTurns = RULES.captainTurns;
-        this.log(`Captain Dark s'attache à ${player.name} pour ${RULES.captainTurns} tours !`, 'negative');
-        this.notif('🦹', `Captain Dark s'attache à ${player.name} !`, 'negative');
-        yield this._message(player, 'Captain Dark vous hante !');
+      if (!lucky && !this.catActive) {
+        player.catTurns = RULES.companionTurns;
+        this.log(`Un chat noir suit ${player.name} pendant ${RULES.companionTurns} tours !`, 'negative');
+        this.notif('🐈', `Chat noir pour ${player.name} !`, 'negative');
+        yield this._message(player, 'Un chat noir vous suit !');
         return;
       }
     }
 
-    if (GLIDER_BOARDS.includes(this.boardName)) {
-      yield* this._eventKeybladeGlider(player);
-      return;
-    }
-
-    switch (this.boardName) {
-      case 'Royal':
-        yield* this._eventBibbidiBoo(player);
+    switch (this.boardEvent) {
+      case BoardEvent.BALLOON:
+        yield* this._eventBalloon(player);
         break;
-      case 'Spaceship':
-        yield* this._eventGigawattJolt(player);
+      case BoardEvent.MARKET:
+        yield* this._eventMarket(player);
         break;
-      case 'Toon':
-        yield* this._eventFantasia(player);
+      case BoardEvent.MAGPIE:
+        yield* this._eventMagpie(player);
         break;
-      case 'Skull':
-        yield* this._eventPixieDust(player);
+      case BoardEvent.FEAST:
+        yield* this._eventFeast(player);
         break;
-      case 'Honeypot':
-        yield* this._eventHunnyHunt(player);
+      case BoardEvent.GUST:
+        yield* this._eventGust(player);
+        break;
+      case BoardEvent.HONEY:
+        yield* this._eventHoney(player);
         break;
       default:
         this._gain(player, RULES.eventFallbackGP, 'event');
-        this.log(`Événement spécial ! +${RULES.eventFallbackGP} GP.`, 'important');
-        yield this._message(player, `Événement spécial : +${RULES.eventFallbackGP} GP`);
+        this.log(`Événement ! +${RULES.eventFallbackGP} pièces.`, 'important');
+        yield this._message(player, `Événement : +${RULES.eventFallbackGP} pièces`);
     }
   }
 
-  // Déplace un joueur d'un coup sur une case (il descend de son cube s'il en chevauchait un)
+  // Déplace un joueur d'un coup sur une case (il descend de sa Tirelire s'il en chevauchait une)
   *_teleport(target, tileId) {
     const cube = this.cubeOf(target.id);
     if (cube) cube.riderId = null;
@@ -1039,9 +1049,9 @@ export class Game {
     target.lastDirection = null;
   }
 
-  // Keyblade Glider : se téléporter sur la case de son choix, puis la résoudre
-  *_eventKeybladeGlider(player) {
-    this.log(`Keyblade Glider ! ${player.name} peut se téléporter !`, 'important');
+  // Montgolfière : se poser sur la case de son choix, puis la résoudre
+  *_eventBalloon(player) {
+    this.log(`Montgolfière ! ${player.name} peut se poser où il veut !`, 'important');
     const tileIds = this.tiles
       .filter(t => t.type !== TileType.EVENT && t.id !== player.position)
       .map(t => t.id);
@@ -1051,49 +1061,49 @@ export class Game {
     const tileId = tileIds.includes(choice?.tileId) ? choice.tileId : this.startTileId;
 
     yield* this._teleport(player, tileId);
-    this.log(`${player.name} se téléporte sur la case ${tileId} !`, 'important');
+    this.log(`${player.name} se pose sur la case ${tileId} !`, 'important');
     yield* this._land(player, { noEvent: true });
   }
 
-  // Bibbidi-Bobbidi-Boo : un dé × 200 GP
-  *_eventBibbidiBoo(player) {
+  // Jour de marché : un dé × une somme
+  *_eventMarket(player) {
     const roll = rollDie(this.rng);
-    const gp = roll * RULES.bibbidiPerPip;
+    const gp = roll * RULES.marketPerPip;
     this._gain(player, gp, 'event');
-    this.log(`Bibbidi-Bobbidi-Boo ! Dé : ${roll} × ${RULES.bibbidiPerPip} = +${gp} GP !`, 'important');
-    yield this._message(player, `Bibbidi-Bobbidi-Boo ! ${roll} × ${RULES.bibbidiPerPip} = +${gp} GP !`);
+    this.log(`Jour de marché ! Dé : ${roll} × ${RULES.marketPerPip} = +${gp} pièces !`, 'important');
+    yield this._message(player, `Jour de marché ! ${roll} × ${RULES.marketPerPip} = +${gp} pièces !`);
   }
 
-  // Gigawatt Jolt : Sparky vole des GP aux adversaires pendant quelques tours
-  *_eventGigawattJolt(player) {
-    this.sparkyEffect = { playerId: player.id, turnsLeft: RULES.sparkyTurns };
-    this.log(`Gigawatt Jolt ! Sparky vole des GP aux adversaires pour ${player.name} pendant ${RULES.sparkyTurns} tours !`, 'important');
-    yield this._message(player, `Gigawatt Jolt ! Sparky vole des GP aux adversaires pendant ${RULES.sparkyTurns} tours !`);
+  // Pie voleuse : elle prend des pièces aux adversaires pendant quelques tours
+  *_eventMagpie(player) {
+    this.magpieEffect = { playerId: player.id, turnsLeft: RULES.magpieTurns };
+    this.log(`Pie voleuse ! Elle chipe des pièces aux adversaires pour ${player.name} pendant ${RULES.magpieTurns} tours !`, 'important');
+    yield this._message(player, `Pie voleuse ! Elle chipe des pièces aux adversaires pendant ${RULES.magpieTurns} tours !`);
   }
 
-  // Fantasia : 300 GP + 300 GP par case possédée
-  *_eventFantasia(player) {
+  // Fête du village : une prime, plus une somme par parcelle possédée
+  *_eventFeast(player) {
     const owned = this.tiles.filter(t => t.owner === player.id).length;
-    const bonus = RULES.fantasiaBase + owned * RULES.fantasiaPerTile;
+    const bonus = RULES.feastBase + owned * RULES.feastPerTile;
     this._gain(player, bonus, 'event');
-    this.log(`Fantasia ! ${RULES.fantasiaBase} GP + ${owned} cases × ${RULES.fantasiaPerTile} GP = +${bonus} GP !`, 'important');
-    yield this._message(player, `Fantasia ! +${bonus} GP (${RULES.fantasiaBase} + ${owned} × ${RULES.fantasiaPerTile})`);
+    this.log(`Fête du village ! ${RULES.feastBase} pièces + ${owned} parcelle${owned > 1 ? 's' : ''} × ${RULES.feastPerTile} = +${bonus} pièces !`, 'important');
+    yield this._message(player, `Fête du village ! +${bonus} pièces (${RULES.feastBase} + ${owned} × ${RULES.feastPerTile})`);
   }
 
-  // Pixie Dust : envoyer un adversaire sur la case de son choix, qu'il subit en arrivant
-  *_eventPixieDust(player) {
+  // Bourrasque : envoyer un adversaire sur la case de son choix, qu'il subit en arrivant
+  *_eventGust(player) {
     const targets = this.opponentsOf(player);
     if (targets.length === 0) return;
-    this.log(`Pixie Dust ! ${player.name} peut déplacer un adversaire !`, 'important');
+    this.log(`Bourrasque ! ${player.name} peut déplacer un adversaire !`, 'important');
 
     const tileIds = this.tiles.map(t => t.id);
-    const choice = yield this._decision('pixieDust', player, { targetIds: targets.map(p => p.id), tileIds });
+    const choice = yield this._decision('gust', player, { targetIds: targets.map(p => p.id), tileIds });
     const target = targets.find(p => p.id === choice?.targetId) || targets[0];
     const tileId = tileIds.includes(choice?.tileId) ? choice.tileId : target.position;
     if (tileId === target.position) return;
 
     yield* this._teleport(target, tileId);
-    this.log(`${player.name} envoie ${target.name} sur la case ${tileId} !`, 'important');
+    this.log(`La bourrasque emporte ${target.name} sur la case ${tileId} !`, 'important');
     this._forcedLanding(target);
   }
 
@@ -1103,20 +1113,20 @@ export class Game {
     if (tile.type === TileType.DAMAGE) {
       if (!this._boardCubeAt(target, tile.id)) {
         const damage = this._applyDamagePenalty(target);
-        if (damage > 0) this.notif('💥', `${target.name} −${damage} GP`, 'negative');
+        if (damage > 0) this.notif('💥', `${target.name} −${damage} pièces`, 'negative');
       }
     } else if (tile.owner !== null && tile.owner !== target.id) {
       if (target.gpProtector > 0) {
         target.gpProtector--;
-        this.log(`Protecteur GP : ${target.name} ne paie pas le péage.`, 'important');
+        this.log(`Bouclier : ${target.name} ne paie pas le péage.`, 'important');
       } else {
         this._payToll(target, this.players[tile.owner], this._tollFor(tile));
       }
     }
   }
 
-  // Hunny Hunt : des pots de miel apparaissent, la plupart bons, quelques-uns piégés
-  *_eventHunnyHunt(player) {
+  // Miel sauvage : des pots de miel apparaissent, la plupart bons, quelques-uns piégés
+  *_eventHoney(player) {
     const here = player.position;
     const candidates = this.rng.shuffle(
       this.tiles.filter(t => t.type !== TileType.START && t.id !== here),
@@ -1126,27 +1136,27 @@ export class Game {
     );
 
     this.honeyPots = [here, ...candidates.map(t => t.id)].map((tileId, i) => ({ tileId, isGood: kinds[i] }));
-    this.log(`Hunny Hunt ! ${this.honeyPots.length} pots de miel sont apparus sur le plateau !`, 'important');
+    this.log(`Miel sauvage ! ${this.honeyPots.length} pots de miel sont apparus sur le plateau !`, 'important');
     this._collectHoneyAt(player, here);
-    yield this._message(player, `Hunny Hunt ! ${this.honeyPots.length} pots de miel restent à ramasser !`);
+    yield this._message(player, `Miel sauvage ! ${this.honeyPots.length} pots de miel restent à ramasser !`);
   }
 
-  // === Captain Justice / Dark, Sparky ===
+  // === Compagnons (Bonne étoile, Chat noir) et Pie voleuse ===
 
-  // Les capitaines passent au joueur que l'on croise sur une case
-  _checkCaptainTransfer(player) {
-    for (const key of ['darkTurns', 'justiceTurns']) {
+  // Un compagnon passe au joueur que l'on croise sur une case
+  _checkCompanionTransfer(player) {
+    for (const key of ['catTurns', 'starTurns']) {
       if (player[key] <= 0) continue;
       const other = this.opponentsOf(player).find(p => p.position === player.position);
       if (!other) continue;
       other[key] = player[key];
       player[key] = 0;
-      const name = key === 'darkTurns' ? 'Captain Dark' : 'Captain Justice';
+      const name = key === 'catTurns' ? 'Le chat noir' : 'La bonne étoile';
       this.log(`${name} passe de ${player.name} à ${other.name} !`, 'important');
     }
   }
 
-  // Achat automatique d'une case sans carte (capitaines)
+  // Achat automatique d'une parcelle, au prix de base et sans carte (compagnons)
   _autoBuy(player, tile) {
     this._gain(player, -tile.baseValue, 'purchase');
     tile.owner = player.id;
@@ -1155,13 +1165,13 @@ export class Game {
     updateAllTolls(this.tiles);
   }
 
-  _applyCaptainEffects(player) {
-    if (player.justiceTurns > 0) {
-      this._gain(player, RULES.captainGP, 'justice');
-      this.log(`Captain Justice donne ${RULES.captainGP} GP à ${player.name}.`);
-      this.notif('🦸', `Captain Justice : +${RULES.captainGP} GP`, 'positive');
+  _applyCompanionEffects(player) {
+    if (player.starTurns > 0) {
+      this._gain(player, RULES.companionGP, 'star');
+      this.log(`La bonne étoile rapporte ${RULES.companionGP} pièces à ${player.name}.`);
+      this.notif('⭐', `Bonne étoile : +${RULES.companionGP} pièces`, 'positive');
 
-      if (this.rng.chance(RULES.justiceBuyChance)) {
+      if (this.rng.chance(RULES.starBuyChance)) {
         const here = this.tiles[player.position];
         const target = Object.values(here.adjacencies)
           .filter(Boolean)
@@ -1169,43 +1179,43 @@ export class Game {
           .find(t => t.type === TileType.NORMAL && t.owner === null && player.gp >= t.baseValue);
         if (target) {
           this._autoBuy(player, target);
-          this.log(`Captain Justice achète la case ${target.id} pour ${player.name} !`, 'important');
-          this._announce(player, '🦸', 'Captain Justice', `Il achète la case n° ${target.id} pour ${player.name}.`, { tileIds: [target.id], random: true });
+          this.log(`Bonne étoile : ${player.name} achète la parcelle ${target.id} sans poser de carte !`, 'important');
+          this._announce(player, '⭐', 'Bonne étoile', `${player.name} achète la parcelle n° ${target.id} sans poser de carte.`, { tileIds: [target.id], random: true });
         }
       }
 
-      player.justiceTurns--;
-      if (player.justiceTurns === 0) this.log(`Captain Justice quitte ${player.name}.`);
+      player.starTurns--;
+      if (player.starTurns === 0) this.log(`La bonne étoile quitte ${player.name}.`);
     }
 
-    if (player.darkTurns > 0) {
-      this._gain(player, -RULES.captainGP, 'dark');
-      this.log(`Captain Dark vole ${RULES.captainGP} GP à ${player.name} !`, 'negative');
-      this.notif('🦹', `Captain Dark : −${RULES.captainGP} GP`, 'negative');
+    if (player.catTurns > 0) {
+      this._gain(player, -RULES.companionGP, 'cat');
+      this.log(`Le chat noir coûte ${RULES.companionGP} pièces à ${player.name} !`, 'negative');
+      this.notif('🐈', `Chat noir : −${RULES.companionGP} pièces`, 'negative');
 
-      if (this.rng.chance(RULES.darkBuyChance)) {
+      if (this.rng.chance(RULES.catBuyChance)) {
         const target = this.tiles.find(t => t.type === TileType.NORMAL && t.owner === null && player.gp >= t.baseValue);
         if (target) {
           this._autoBuy(player, target);
-          this.log(`Captain Dark force l'achat de la case ${target.id} (${target.baseValue} GP) !`, 'negative');
-          this._announce(player, '🦹', 'Captain Dark', `Il force ${player.name} à acheter la case n° ${target.id}.`, { tileIds: [target.id], random: true });
+          this.log(`Le chat noir force ${player.name} à acheter la parcelle ${target.id} (${target.baseValue} pièces) !`, 'negative');
+          this._announce(player, '🐈', 'Chat noir', `Il force ${player.name} à acheter la parcelle n° ${target.id}.`, { tileIds: [target.id], random: true });
         }
       }
 
-      player.darkTurns--;
-      if (player.darkTurns === 0) this.log(`Captain Dark quitte ${player.name}.`);
+      player.catTurns--;
+      if (player.catTurns === 0) this.log(`Le chat noir quitte ${player.name}.`);
     }
 
-    if (this.sparkyEffect && this.sparkyEffect.playerId === player.id) {
+    if (this.magpieEffect && this.magpieEffect.playerId === player.id) {
       let total = 0;
       for (const other of this.opponentsOf(player)) {
-        total += this._transfer(other, player, Math.min(Math.max(0, other.gp), RULES.sparkySteal), 'sparky');
+        total += this._transfer(other, player, Math.min(Math.max(0, other.gp), RULES.magpieSteal), 'magpie');
       }
-      this.log(`Sparky vole ${total} GP aux adversaires pour ${player.name} !`, 'important');
-      this.sparkyEffect.turnsLeft--;
-      if (this.sparkyEffect.turnsLeft <= 0) {
-        this.sparkyEffect = null;
-        this.log('L\'effet de Sparky se dissipe.');
+      this.log(`La pie voleuse rapporte ${total} pièces à ${player.name}, prises aux adversaires !`, 'important');
+      this.magpieEffect.turnsLeft--;
+      if (this.magpieEffect.turnsLeft <= 0) {
+        this.magpieEffect = null;
+        this.log('La pie voleuse s\'envole.');
       }
     }
   }
@@ -1213,7 +1223,7 @@ export class Game {
   // === Fin de tour, dettes et faillite ===
 
   *_endTurn(player) {
-    this._applyCaptainEffects(player);
+    this._applyCompanionEffects(player);
 
     if (player.doubleTollTurns > 0) player.doubleTollTurns--;
     if (player.confusedTurns > 0) player.confusedTurns--;
@@ -1222,7 +1232,7 @@ export class Game {
     yield* this._settleDebts();
   }
 
-  // Tout joueur passé sous 0 GP vend des cases jusqu'à revenir à 0, ou fait faillite
+  // Tout joueur passé sous 0 pièce vend des parcelles jusqu'à revenir à 0, ou fait faillite
   *_settleDebts() {
     const n = this.players.length;
     for (let i = 0; i < n; i++) {
@@ -1247,7 +1257,7 @@ export class Game {
   _sellTile(player, tile) {
     const value = tile.currentValue;
     this._gain(player, value, 'sale');
-    this.log(`${player.name} vend la case ${tile.id} pour ${value} GP.`, 'negative');
+    this.log(`${player.name} vend la parcelle ${tile.id} pour ${value} pièces.`, 'negative');
     tile.owner = null;
     tile.cardPlaced = null;
     tile.level = 0;
@@ -1258,18 +1268,18 @@ export class Game {
   _bankrupt(player) {
     if (!RULES.bankruptcy) {
       player.gp = 0;
-      this.log(`${player.name} n'a plus de case à vendre : sa dette est effacée.`);
+      this.log(`${player.name} n'a plus de parcelle à vendre : sa dette est effacée.`);
       return;
     }
 
     player.eliminated = true;
     player.gp = 0;
     player.hand = [];
-    player.justiceTurns = 0;
-    player.darkTurns = 0;
+    player.starTurns = 0;
+    player.catTurns = 0;
     const cube = this.cubeOf(player.id);
     if (cube) cube.riderId = null;
-    if (this.sparkyEffect && this.sparkyEffect.playerId === player.id) this.sparkyEffect = null;
+    if (this.magpieEffect && this.magpieEffect.playerId === player.id) this.magpieEffect = null;
     this._count('bankruptcy');
     this.log(`${player.name} est en faillite et quitte la partie !`, 'negative');
     this.notif('💸', `${player.name} est en faillite !`, 'negative');

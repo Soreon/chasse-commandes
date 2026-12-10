@@ -156,7 +156,7 @@ export class SessionLog {
   fileName() {
     const setup = this.journal.meta.setup || {};
     const stamp = (this.journal.meta.startedAt || new Date().toISOString()).slice(0, 19).replace(/[:T]/g, '-');
-    return `journal-${(setup.boardName || 'partie').toLowerCase()}-${stamp}.json`;
+    return `journal-${fileSlug(setup.boardName)}-${stamp}.json`;
   }
 
   download() {
@@ -191,13 +191,20 @@ export function hasStoredJournal() {
   }
 }
 
+// Nom de plateau -> morceau de nom de fichier : « Pot de miel » donne « pot-de-miel », « Crâne » « crane »
+function fileSlug(boardName) {
+  const slug = (boardName || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return slug || 'partie';
+}
+
 export function downloadStoredJournal() {
   try {
     const text = localStorage.getItem(STORAGE_KEY);
     if (!text) return false;
     const data = JSON.parse(text);
     const stamp = (data.meta?.startedAt || '').slice(0, 19).replace(/[:T]/g, '-') || 'derniere-partie';
-    downloadText(JSON.stringify(data, null, 1), `journal-${(data.meta?.setup?.boardName || 'partie').toLowerCase()}-${stamp}.json`);
+    downloadText(JSON.stringify(data, null, 1), `journal-${fileSlug(data.meta?.setup?.boardName)}-${stamp}.json`);
     return true;
   } catch {
     return false;

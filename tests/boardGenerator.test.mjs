@@ -9,7 +9,7 @@ import { generateBoard, playtestBoard, BOARD_SIZES } from '../js/boardGenerator.
 
 const boards = JSON.parse(readFileSync(fileURLToPath(new URL('../boards.json', import.meta.url)), 'utf8'));
 
-// Dessin -> grille. S Départ, R B Y G checkpoints, c commande (zone A), x dégâts, D Prize Cube,
+// Dessin -> grille. S Départ, R B Y G checkpoints, c parcelle (zone A), x dégâts, D Tirelire,
 // - | téléporteurs, . vide
 function gridOf(rows) {
   const cells = {
@@ -82,15 +82,15 @@ test('checkBoard signale les impasses, les cases coupées du reste et les télé
   assert.match(looseLink.errors.join('\n'), /Téléporteur en \(1, 4\)/);
 });
 
-test('checkBoard signale un Prize Cube isolé, et remarque les cases commande sans zone', () => {
+test('checkBoard signale une Tirelire isolée, et remarque les parcelles sans zone', () => {
   const loneCube = RING.map((row, r) => (r === 0 ? 'SDRc' : row));
-  assert.match(checkBoard({ grid: gridOf(loneCube) }).errors.join('\n'), /Prize Cube en \(0, 1\)/);
+  assert.match(checkBoard({ grid: gridOf(loneCube) }).errors.join('\n'), /Tirelire en \(0, 1\)/);
 
   const grid = gridOf(RING);
   delete grid[0][1].zone;
   const check = checkBoard({ grid });
   assert.equal(check.ok, true);
-  assert.match(check.warnings.join('\n'), /1 case\(s\) commande sans zone/);
+  assert.match(check.warnings.join('\n'), /1 parcelle\(s\) sans zone/);
 });
 
 test('le profil de référence couvre les plateaux dont il est tiré', () => {
@@ -126,7 +126,7 @@ test('les plateaux générés sont valides et bien construits, pour toutes les t
       assert.ok(metrics.links >= 1, `${label} : aucun téléporteur`);
       assert.ok(metrics.zones.length >= 3 && metrics.zones[0] >= 2, `${label} : zones de ${metrics.zones.join('/')}`);
       assert.ok(Number.isFinite(metrics.lap), `${label} : pas de tour complet`);
-      // Chaque piste de dégâts a son Prize Cube, et un seul
+      // Chaque piste de dégâts a sa Tirelire, et une seule
       assert.ok(metrics.tracks.length >= 2 && metrics.tracks[0] >= 3, `${label} : pistes de ${metrics.tracks.join('/')}`);
       assert.equal(metrics.cubes, metrics.tracks.length, label);
       // Proportions proches de celles des plateaux faits main

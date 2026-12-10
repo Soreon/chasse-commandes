@@ -2,7 +2,20 @@
    Variables CSS : palette, typographie, espacements, rayons, reliefs et mouvement.
    Thème sombre par défaut ; thème clair avec data-theme="clair" sur <html>,
    ou automatiquement quand le système est en clair et que data-theme est absent.
-   Polices : Pixelify Sans (titres, nombres, étiquettes) et Rubik (texte), sur Google Fonts. */
+   Polices : Jersey 15 (titres, nombres, étiquettes), servie depuis fonts/, et Rubik (texte),
+   sur Google Fonts. */
+
+/* Jersey 15 (licence OFL, fonts/OFL-jersey15.txt), réduite aux caractères latins.
+   Elle n'a qu'une graisse : font-weight couvre toutes celles que l'interface demande, pour
+   que le navigateur n'invente pas de faux gras. size-adjust donne à ses chiffres la hauteur
+   prévue par les maquettes (dessinées avec une police au corps plus grand). */
+@font-face {
+  font-family: 'Jersey 15';
+  src: url('../fonts/jersey15.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+  size-adjust: 116%;
+}
 
 /* ---------- Thème sombre (défaut) ---------- */
 :root {
@@ -29,7 +42,7 @@
   --cc-selection:               #ffd84d; /* Cadre d'un objet choisi */
   --cc-selection-fond:          #3f4577; /* Fond d'un objet choisi */
   --cc-tour-fond:               #2c3052; /* Fiche du joueur qui joue */
-  --cc-erreur:                  #ffa093; /* Erreur, GP manquants, effet subi */
+  --cc-erreur:                  #ffa093; /* Erreur, pièces manquantes, effet subi */
   --cc-succes:                  #6fe3a0; /* Gain, validation */
   --cc-alerte:                  #ffb36b; /* Joueur qui ne répond plus */
   --cc-info:                    #8fd0ff; /* Note d'information */
@@ -172,9 +185,9 @@
   --cc-joueur-bleu:             #4a9eff;
   --cc-joueur-rouge:            #ff6b6b;
   --cc-joueur-vert:             #50e890;
-  --cc-type-attaque:            #f0524f;
-  --cc-type-magie:              #a46cf0;
-  --cc-type-divers:             #5cc8e0;
+  --cc-type-foudre:             #f0524f; /* famille Foudre : gêner les adversaires */
+  --cc-type-elan:               #a46cf0; /* famille Élan : avancer plus loin */
+  --cc-type-bouclier:           #5cc8e0; /* famille Bouclier : se protéger, choisir sa route */
   --cc-type-joker:              #ffd84d;
   --cc-zone-a:                  #c8a4ff; /* bandeau de zone, texte en --cc-encre-puce */
   --cc-zone-b:                  #8fd0ff; /* bandeau de zone, texte en --cc-encre-puce */
@@ -182,16 +195,16 @@
   --cc-zone-d:                  #f48fb1; /* bandeau de zone, texte en --cc-encre-puce */
   --cc-zone-e:                  #9be36f; /* bandeau de zone, texte en --cc-encre-puce */
   --cc-zone-f:                  #ffe08a; /* bandeau de zone, texte en --cc-encre-puce */
-  --cc-icone-main:              var(--cc-effet-confusion); /* icône « Jouer une main » */
+  --cc-icone-pouvoir:           var(--cc-effet-confusion); /* icône « Jouer un pouvoir » */
 
   /* Typographie */
-  --cc-police-pixel:            'Pixelify Sans', ui-monospace, monospace; /* titres, nombres, étiquettes */
+  --cc-police-pixel:            'Jersey 15', ui-monospace, monospace; /* titres, nombres, étiquettes */
   --cc-police-texte:            'Rubik', system-ui, sans-serif; /* phrases, boutons, noms */
   /* À utiliser avec font: var(--cc-texte-…) */
   --cc-texte-titre-ecran:       700 34px/1 var(--cc-police-pixel); /* Titre d'écran, logo */
-  --cc-texte-titre-annonce:     700 28px/1 var(--cc-police-pixel); /* Main annoncée dans un bandeau */
+  --cc-texte-titre-annonce:     700 28px/1 var(--cc-police-pixel); /* Pouvoir annoncé dans un bandeau */
   --cc-texte-nombre-l:          700 44px/1 var(--cc-police-pixel); /* Code du salon */
-  --cc-texte-nombre-m:          700 26px/1 var(--cc-police-pixel); /* GP sur la fiche joueur */
+  --cc-texte-nombre-m:          700 26px/1 var(--cc-police-pixel); /* Pièces sur la fiche joueur */
   --cc-texte-nombre-s:          700 18px/1 var(--cc-police-pixel); /* Objectif, prix, totaux */
   --cc-texte-titre-fenetre:     700 22px/1 var(--cc-police-pixel); /* Titre de fenêtre et de barre */
   --cc-texte-titre-bandeau:     700 20px/1 var(--cc-police-pixel); /* Question du bandeau */
@@ -199,7 +212,7 @@
   --cc-texte-bouton-principal:  700 19px/1 var(--cc-police-texte); /* Bouton principal */
   --cc-texte-bouton:            700 17px/1 var(--cc-police-texte); /* Bouton secondaire */
   --cc-texte-courant:           500 14px/19px var(--cc-police-texte); /* Phrases, descriptions */
-  --cc-texte-carte:             600 13px/14px var(--cc-police-texte); /* Nom des cartes, légendes */
+  --cc-texte-carte:             600 13px/14px var(--cc-police-texte); /* Légendes */
   --cc-texte-petit:             500 12px/15px var(--cc-police-texte); /* Journal, notes */
   --cc-etiquette-espacement:    0.02em; /* letter-spacing des étiquettes en capitales */
 
@@ -216,10 +229,10 @@
   --cc-champ-hauteur:           48px; /* Champ, choix segmenté */
   --cc-bouton-hauteur:          56px; /* Bouton d'action */
   /* Icônes : grille de 7 × 7, toujours affichée à un multiple de 7 */
-  --cc-icone-s:                 7px; /* ×1 · Bandeau de type des cartes, pastilles S, chiffres de la fiche joueur */
+  --cc-icone-s:                 7px; /* ×1 · Bandeau de famille des cartes, pastilles S, chiffres de la fiche joueur */
   --cc-icone-m:                 14px; /* ×2 · À côté d’un texte, pastilles M, boutons secondaires, champs */
   --cc-icone-l:                 21px; /* ×3 · Carré de titre des fenêtres et des bandeaux, bouton principal, icône seule */
-  --cc-icone-xl:                28px; /* ×4 · Flèches sur le plateau, annonce d’une main */
+  --cc-icone-xl:                28px; /* ×4 · Flèches sur le plateau, annonce d’un pouvoir */
 
   /* Rayons : aucun arrondi. Le coin cranté vient de la bordure en 4 ombres */
   --cc-rayon:                   0;
@@ -257,7 +270,7 @@
   --cc-relief-creux-interieur:  inset 2px 2px 0 var(--cc-ombre), inset -1px -1px 0 var(--cc-lumiere);
   --cc-relief-creux:            var(--cc-relief-bordure), var(--cc-relief-creux-interieur); /* champ, choix enfoncé, bouton désactivé ou appuyé */
   --cc-relief-or:               var(--cc-relief-bordure), inset 2px 2px 0 var(--cc-or-clair), inset -3px -4px 0 var(--cc-or-fonce); /* bouton principal */
-  --cc-relief-puce:             var(--cc-relief-bordure), inset 2px 2px 0 rgba(255,255,255,.45), inset -2px -2px 0 rgba(0,0,0,.2); /* puce de couleur (icône de fenêtre, type de carte) */
+  --cc-relief-puce:             var(--cc-relief-bordure), inset 2px 2px 0 rgba(255,255,255,.45), inset -2px -2px 0 rgba(0,0,0,.2); /* puce de couleur (icône de fenêtre, famille de carte) */
   --cc-relief-choisi:           var(--cc-relief-bordure), 0 -5px 0 var(--cc-selection), 0 5px 0 var(--cc-selection), -5px 0 0 var(--cc-selection), 5px 0 0 var(--cc-selection), inset 2px 2px 0 var(--cc-lumiere), inset -2px -2px 0 var(--cc-ombre); /* objet choisi */
   --cc-relief-erreur:           0 -2px 0 var(--cc-erreur), 0 2px 0 var(--cc-erreur), -2px 0 0 var(--cc-erreur), 2px 0 0 var(--cc-erreur), var(--cc-relief-creux-interieur); /* champ en erreur */
   --cc-relief-feuille:          0 -2px 0 var(--cc-trait), inset 0 3px 0 var(--cc-lumiere); /* bord haut d'une fenêtre de décision */

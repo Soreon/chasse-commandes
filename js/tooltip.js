@@ -10,7 +10,7 @@ export function escapeHtml(text) {
 }
 
 // Milliers séparés par une espace insécable ordinaire : la police pixel n'a pas l'espace fine
-const gp = n => `${n.toLocaleString('fr-FR').replace(/ /g, ' ')} GP`;
+const gp = n => `${n.toLocaleString('fr-FR').replace(/ /g, ' ')} pièces`;
 const playerName = p => `<span class="tt-swatch" style="--pc:${p.color}"></span>${escapeHtml(p.name)}`;
 
 // Contenu HTML de l'infobulle d'une case : bandeau (numéro, type, zone), puis ses chiffres
@@ -36,25 +36,25 @@ export function tileTooltipHTML(game, tileId) {
       row('Niveau', `${tile.level} / ${RULES.maxLevel}`, 'num');
       row('Valeur', gp(tile.currentValue), 'num');
       row('Péage', `${gp(tile.tollValue * (doubled ? 2 : 1))}${doubled ? ' ×2' : ''}`, 'num hl');
-      if (tile.cardPlaced) row('Carte posée', `${escapeHtml(tile.cardPlaced.name)} (${tile.cardPlaced.value})`);
+      if (tile.cardPlaced) row('Carte posée', escapeHtml(tile.cardPlaced.name));
       if (tile.level < RULES.maxLevel) row('Amélioration', gp(getUpgradeCost(tile)), 'num');
     } else if (tile.type === TileType.BONUS) {
       const card = tile.presetCard;
       row('Propriétaire', 'Libre', 'good');
       row('Prix', gp(getBuyCost(tile, card)), 'num hl');
-      row('Carte posée', `${escapeHtml(card.name)} (${card.value})`);
+      row('Carte posée', escapeHtml(card.name));
       note('Aucune carte à dépenser pour l\'acheter.');
     } else {
       row('Propriétaire', 'Libre', 'good');
       row('Prix', RULES.buyCostIncludesCard ? `${gp(tile.baseValue)} + carte` : gp(tile.baseValue), 'num hl');
-      if (RULES.buyCostIncludesCard) note(`Plus ${RULES.cardValueGP} GP par point de la carte posée.`);
+      if (RULES.buyCostIncludesCard) note(`Plus ${RULES.cardValueGP} pièces par point de la carte posée.`);
     }
   }
 
   for (const cube of game.prizeCubes.filter(c => c.tileId === tile.id)) {
-    row('Prize Cube', gp(cube.accumulatedGP), 'num hl');
+    row('Tirelire', gp(cube.accumulatedGP), 'num hl');
     row('Pas restants', String(cube.counter), 'num');
-    if (cube.riderId !== null) row('Chevauché par', playerName(game.players[cube.riderId]));
+    if (cube.riderId !== null) row('Chevauchée par', playerName(game.players[cube.riderId]));
   }
 
   if (game.honeyPots.some(p => p.tileId === tile.id)) note('Pot de miel à ramasser.');
