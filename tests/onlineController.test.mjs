@@ -89,7 +89,7 @@ function device({ role, name, hub, ui }) {
   return device;
 }
 
-async function room({ ai = ['Margot'], seed = 5, hostUi = fakeUi(), guestUi = fakeUi() } = {}) {
+async function room({ ai = ['IA 1'], seed = 5, hostUi = fakeUi(), guestUi = fakeUi() } = {}) {
   const hub = loopbackHub({ defer: setImmediate });
   const host = device({ role: 'host', name: 'Ana', hub, ui: hostUi });
   await until(() => host.session.referee.players.length === 1, 'hôte au salon');

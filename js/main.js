@@ -246,7 +246,7 @@ $('btn-play').addEventListener('click', () => {
   const opponentCount = parseInt($('opponent-count').value, 10);
   const players = [];
   if (!spectator) {
-    players.push({ name: $('player-name').value.trim() || 'Camille', isHuman: true });
+    players.push({ name: $('player-name').value.trim() || 'Joueur 1', isHuman: true });
   }
   const aiCount = spectator ? opponentCount + 1 : opponentCount;
   for (let i = 0; i < aiCount; i++) {
@@ -2209,14 +2209,10 @@ function renderOnline() {
   }
 }
 
-// Le nom du joueur (retenu pour la prochaine fois), ou null avec un message s'il manque
+// Le nom du joueur, retenu pour la prochaine fois. Vide, l'hôte lui donne « Joueur 1 », « Joueur 2 »…
+// selon l'ordre d'arrivée dans le salon.
 function onlineName() {
   const name = $('online-name').value.trim();
-  if (!name) {
-    setOnlineMessage('Choisissez d\'abord votre nom.', 'error');
-    $('online-name').focus();
-    return null;
-  }
   settings.onlineName = name;
   saveSettings();
   return name;
@@ -2258,7 +2254,6 @@ async function hostRoom(name, { code = null, restore = null } = {}) {
 
 $('btn-host').addEventListener('click', async () => {
   const name = onlineName();
-  if (!name) return;
   await boardsReady;
   const problem = onlineUnavailable();
   if (problem) {
@@ -2270,7 +2265,6 @@ $('btn-host').addEventListener('click', async () => {
 
 $('btn-join').addEventListener('click', async () => {
   const name = onlineName();
-  if (!name) return;
   const code = normalizeCode($('online-code').value);
   if (!code) {
     setOnlineMessage('Le code du salon compte 4 caractères, lettres et chiffres.', 'error');

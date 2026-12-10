@@ -3,7 +3,8 @@
 import { RULES } from './config.js';
 
 export const PLAYER_COLORS = ['#4a9eff', '#ff6b6b', '#50e890'];
-export const AI_NAMES = ['Margot', 'Basile'];
+// Joueurs de l'ordinateur : IA 1, IA 2… (autant que de places autour du plateau)
+export const AI_NAMES = PLAYER_COLORS.map((_, i) => `IA ${i + 1}`);
 
 export function createPlayer(id, name, isHuman, color, hand) {
   return {

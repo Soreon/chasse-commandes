@@ -360,7 +360,7 @@ export class Game {
     if (this._restored) {
       this.log('Partie reprise.');
     } else {
-      this.log(`Partie lancée ! Objectif : ${this.gpGoal} pièces de fortune.`);
+      this.log(`Partie lancée ! Objectif : ${this.gpGoal} pièces.`);
     }
 
     while (!this.over) {

@@ -132,7 +132,7 @@ function createDevice(transport, { name, token = newToken(), fingerprint = FINGE
 }
 
 // Salon de `humans` postes, partie lancée
-async function playingRoom({ humans = 2, aiPlayers = ['Margot'], seed = 7, now, referee: options = {}, devices: deviceOptions = [] } = {}) {
+async function playingRoom({ humans = 2, aiPlayers = ['IA 1'], seed = 7, now, referee: options = {}, devices: deviceOptions = [] } = {}) {
   const hub = newHub();
   const events = [];
   const referee = createReferee({
@@ -228,7 +228,7 @@ test('l\'empreinte du moteur est stable, et change avec les règles', () => {
 // === Parties complètes ===
 
 test('deux postes et une IA jouent exactement la même partie que l\'arbitre', async () => {
-  const { referee, devices } = await playingRoom({ humans: 2, aiPlayers: ['Margot'] });
+  const { referee, devices } = await playingRoom({ humans: 2, aiPlayers: ['IA 1'] });
   await bothEndsMatch(referee, devices);
   for (const device of devices) {
     assert.deepEqual(device.client.options, { speed: 2 }, "réglages de l'hôte reçus");
@@ -253,16 +253,16 @@ test('l\'écran de l\'hôte (boucle locale) et un poste distant passent par la m
   const guest = createDevice(remote.connect(), { name: 'Invité' });
   await until(() => referee.players.length === 2, 'invité au salon');
 
-  assert.ok(referee.start({ ...BOARD, gpGoal: GOAL, aiPlayers: ['Basile'], seed: 5 }).ok);
+  assert.ok(referee.start({ ...BOARD, gpGoal: GOAL, aiPlayers: ['IA 2'], seed: 5 }).ok);
   await bothEndsMatch(referee, [host, guest]);
   assert.equal(host.game.players[0].name, 'Hôte');
   closeAll(referee, [host, guest]);
 });
 
 test('la revanche repart avec les mêmes joueurs', async () => {
-  const { referee, devices } = await playingRoom({ humans: 2, aiPlayers: ['Margot'], seed: 2 });
+  const { referee, devices } = await playingRoom({ humans: 2, aiPlayers: ['IA 1'], seed: 2 });
   await bothEndsMatch(referee, devices);
-  assert.ok(referee.start({ ...BOARD, gpGoal: GOAL, aiPlayers: ['Margot'], seed: 9 }).ok);
+  assert.ok(referee.start({ ...BOARD, gpGoal: GOAL, aiPlayers: ['IA 1'], seed: 9 }).ok);
   assert.equal(referee.round, 2);
   await until(() => devices.every(d => d.game.over === false || d.finished === false), 'nouvelle partie reçue');
   await bothEndsMatch(referee, devices);
@@ -403,7 +403,7 @@ test('un choix qui fait échouer le moteur est refusé, et la partie continue', 
 test('un joueur muet est signalé ; l\'IA joue pour lui ; sa place lui revient quand il reparle', async () => {
   let clock = 0;
   const now = () => clock;
-  const { referee, devices, events } = await playingRoom({ humans: 2, aiPlayers: ['Margot'], seed: 8, now });
+  const { referee, devices, events } = await playingRoom({ humans: 2, aiPlayers: ['IA 1'], seed: 8, now });
   const [ana, bo] = devices;
 
   // Bo ne répond plus (téléphone en veille) : la partie l'attend
@@ -439,7 +439,7 @@ test('un joueur muet est signalé ; l\'IA joue pour lui ; sa place lui revient q
 });
 
 test('un poste qui recharge sa page retrouve sa place et la partie là où elle en est', async () => {
-  const { hub, referee, devices, events } = await playingRoom({ humans: 2, aiPlayers: ['Margot'], seed: 12 });
+  const { hub, referee, devices, events } = await playingRoom({ humans: 2, aiPlayers: ['IA 1'], seed: 12 });
   const [ana, bo] = devices;
   await until(() => referee.choices.length > 30, 'milieu de partie');
 
@@ -499,7 +499,7 @@ test('l\'hôte recharge sa page : la partie reprend avec les mêmes joueurs', as
   let saved = null;
   let referee;
   const room = await playingRoom({
-    humans: 2, aiPlayers: ['Margot'], seed: 14,
+    humans: 2, aiPlayers: ['IA 1'], seed: 14,
     // L'interface notera l'état à chaque changement (localStorage) ; ici, une variable
     referee: { onChange: () => { if (referee) saved = referee.snapshot(); } },
   });
@@ -527,7 +527,7 @@ test('l\'hôte recharge sa page : la partie reprend avec les mêmes joueurs', as
 
 test('un écart en cours de partie est repéré, signalé à l\'hôte et réparé', async () => {
   const { referee, devices, events } = await playingRoom({
-    humans: 2, aiPlayers: ['Margot'], seed: 15,
+    humans: 2, aiPlayers: ['IA 1'], seed: 15,
     // Le poste de Bo se trompe une fois (comme le ferait une autre version du moteur)
     devices: [{}, { onTurn: d => { if (d.turnIndex === 6 && !d.tampered) { d.tampered = true; d.game.players[0].gp += 1; } } }],
   });

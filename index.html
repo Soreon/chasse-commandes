@@ -91,7 +91,7 @@
       <div class="form-body">
         <div class="field">
           <div class="field-head"><label class="label" for="player-name">Nom du joueur</label><span class="label" id="player-name-count"></span></div>
-          <input type="text" id="player-name" class="input" value="Camille" maxlength="12" autocomplete="nickname">
+          <input type="text" id="player-name" class="input" value="Joueur 1" maxlength="12" autocomplete="nickname">
         </div>
         <div class="field">
           <span class="label" id="opponent-count-label">Adversaires IA</span>
@@ -102,7 +102,7 @@
           <div class="segmented" data-select="opponent-count" aria-labelledby="opponent-count-label"></div>
         </div>
         <div class="field">
-          <span class="label" id="gp-goal-label">Objectif de fortune, en pièces</span>
+          <span class="label" id="gp-goal-label">Objectif, en pièces</span>
           <select id="gp-goal" class="sr-select" aria-labelledby="gp-goal-label">
             <option value="5000" data-short="5 000">5 000 pièces</option>
             <option value="7500" data-short="7 500" selected>7 500 pièces</option>
@@ -142,7 +142,7 @@
             l'hôte : il garde la page ouverte jusqu'à la fin.</span></p>
           <div class="field">
             <label class="label" for="online-name">Votre nom</label>
-            <input type="text" id="online-name" class="input" maxlength="12" autocomplete="nickname">
+            <input type="text" id="online-name" class="input" maxlength="12" autocomplete="nickname" placeholder="Facultatif : Joueur 1, 2 ou 3">
           </div>
           <button id="btn-host" class="btn btn-gold btn-block"><span data-icon="plus" data-size="21"></span>Créer un salon</button>
           <p class="hint center">Vous serez l'hôte de la partie.</p>

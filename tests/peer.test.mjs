@@ -323,7 +323,7 @@ test('l\'hôte recharge sa page en pleine partie : l\'invité revient tout seul,
   const host = await hostSession(net);
   const g = guestSession(net, host.code);
   await until(() => host.session.referee.players.length === 2, 'salon complet');
-  const started = host.session.referee.start({ ...BOARD, gpGoal: 3000, aiPlayers: ['Margot'], seed: 9 });
+  const started = host.session.referee.start({ ...BOARD, gpGoal: 3000, aiPlayers: ['IA 1'], seed: 9 });
   assert.ok(started.ok, started.reason);
   await until(() => g.session.client.playerId !== null, 'partie reçue');
   const seat = g.session.client.playerId; // places dans l'ordre d'arrivée : l'hôte n'est pas forcément le premier
