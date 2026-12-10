@@ -1294,6 +1294,10 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
   #players-list { flex-direction: row; align-items: stretch; gap: 9px; }
   .player-info-card { flex: 1 1 0; min-width: 0; }
   #message-log { width: calc(100% - 96px - 14px - 12px - 16px); max-width: 250px; }
+  /* « Suivre » passe au-dessus de la carte : à sa gauche, il tomberait sous le journal */
+  #btn-recenter { right: 0; bottom: calc(100% + 8px); }
+  /* Notifications toujours sous les fiches des joueurs, même quand une fenêtre réduit la marge */
+  #notif-stack { top: calc(max(var(--inset-top, 0px), var(--players-bottom, 0px)) + 10px); }
   #hud-bottom {
     flex-direction: column; align-items: stretch; gap: var(--cc-espace-3);
     padding: 10px 14px calc(14px + env(safe-area-inset-bottom, 0px));
@@ -1366,7 +1370,8 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
   #notif-stack { top: 72px; left: max(8px, env(safe-area-inset-left, 0px)); right: auto; align-items: flex-start; max-width: 46%; }
   #board-minimap { width: 84px; height: 84px; right: max(8px, env(safe-area-inset-right, 0px)); bottom: 72px; }
   #board-container:has(#players-panel.expanded) #board-minimap { display: none; }
-  #message-log { left: max(8px, env(safe-area-inset-left, 0px)); bottom: 82px; width: 44%; max-width: 330px; max-height: 46px; }
+  /* Juste au-dessus de la main (cartes de 72 px, plus leur cadre) */
+  #message-log { left: max(8px, env(safe-area-inset-left, 0px)); bottom: 100px; width: 44%; max-width: 330px; max-height: 46px; }
 
   /* Bas : la main à gauche, les actions à droite, sans barre pleine */
   #hud-bottom {

@@ -593,6 +593,12 @@ function updateViewInsets(immediate = false) {
   const insets = coveredInsets(container.getBoundingClientRect(), covers, MIN_FREE_SHARE);
 
   for (const side of Object.keys(insets)) container.style.setProperty(`--inset-${side}`, `${Math.round(insets[side])}px`);
+  // Bas des fiches des joueurs : la marge du haut peut être plus courte (fenêtre ouverte), les
+  // notifications, elles, restent dessous
+  const players = $('players-panel').getBoundingClientRect();
+  container.style.setProperty('--players-bottom', `${Math.round(Math.max(0, players.bottom - container.getBoundingClientRect().top))}px`);
+  // Les notifications suivent la marge du haut : les dés restent dessous
+  placeDice();
   if (session) {
     const top = insets.top + (compactLayout.matches && lowScreen.matches ? ANNOUNCE_ROOM : 0);
     session.renderer3d.setViewInsets({ ...insets, top }, immediate);
@@ -937,6 +943,45 @@ function showNotif(emoji, text, style = 'info') {
   stack.appendChild(toast);
   while (stack.children.length > 4) stack.removeChild(stack.firstChild);
   setTimeout(() => toast.remove(), 2200);
+  placeDice();
+}
+
+// Les dés ne doivent pas cacher les notifications (téléphone : les deux sont en haut du plateau).
+// Ils passent dessous s'il reste la place au-dessus du journal, sinon à côté, du côté libre.
+// Ils ne reviennent pas à leur place tant qu'ils sont affichés.
+function placeDice(reset = false) {
+  const display = $('dice-display');
+  if (reset) {
+    display.style.top = '';
+    display.style.left = '';
+  }
+  if (display.classList.contains('hidden') || !display.offsetParent) return;
+  const dice = display.getBoundingClientRect();
+  const toasts = [...$('notif-stack').children].map(t => t.getBoundingClientRect())
+    .filter(r => r.right > dice.left && r.left < dice.right && r.bottom > dice.top - 8 && r.top < dice.bottom);
+  if (toasts.length === 0) return;
+  const parent = display.offsetParent;
+  const area = parent.getBoundingClientRect();
+  const inset = side => parseFloat(getComputedStyle(parent).getPropertyValue(`--inset-${side}`)) || 0;
+
+  // Dessous, si le journal (ou le bas du plateau libre) le permet
+  const below = Math.max(...toasts.map(r => r.bottom)) + 8;
+  let floor = area.bottom - inset('bottom');
+  const log = $('message-log').getBoundingClientRect();
+  if (log.height > 0 && log.right > dice.left && log.left < dice.right) floor = Math.min(floor, log.top);
+  if (below + dice.height <= floor - 8) {
+    display.style.top = `${below - area.top}px`;
+    return;
+  }
+  // À côté : à gauche des notifications si elles sont à droite, et inversement
+  const left = Math.min(...toasts.map(r => r.left));
+  const right = Math.max(...toasts.map(r => r.right));
+  const onRight = left + right > area.left + area.right;
+  const center = onRight ? left - 8 - dice.width / 2 : right + 8 + dice.width / 2;
+  const fits = onRight
+    ? center - dice.width / 2 >= area.left + inset('left') + 8
+    : center + dice.width / 2 <= area.right - inset('right') - 8;
+  if (fits) display.style.left = `${center - area.left}px`;
 }
 
 // Faces de dé : cases allumées d'une grille de 3 × 3
@@ -954,6 +999,7 @@ function showDice(rolls, ms) {
   const sum = rolls.length > 1 ? `${rolls.join(' + ')} = <b>${total}</b>` : `<b>${total}</b>`;
   display.innerHTML = `<div class="dice-row">${faces}</div><div class="dice-sum">${sum} pas</div>`;
   display.classList.remove('hidden');
+  placeDice(true);
   clearTimeout(diceTimer);
   diceTimer = setTimeout(() => display.classList.add('hidden'), ms);
 }
