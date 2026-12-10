@@ -1000,17 +1000,18 @@ function placeDice(reset = false) {
 // Faces de dé : cases allumées d'une grille de 3 × 3
 const DIE_PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
+// `faces` : dessiner les dés à plat au-dessus du total ; inutile quand ils viennent de rouler en 3D
 let diceTimer = null;
-function showDice(rolls, ms) {
+function showDice(rolls, ms, { faces = true } = {}) {
   const display = $('dice-display');
-  const faces = rolls.map((r) => {
+  const row = faces ? `<div class="dice-row">${rolls.map((r) => {
     const pips = DIE_PIPS[r];
     if (!pips) return `<div class="die number">${r}</div>`;
     return `<div class="die" role="img" aria-label="${r}">${Array.from({ length: 9 }, (_, i) => `<i${pips.includes(i) ? ' class="on"' : ''}></i>`).join('')}</div>`;
-  }).join('');
+  }).join('')}</div>` : '';
   const total = rolls.reduce((a, b) => a + b, 0);
   const sum = rolls.length > 1 ? `${rolls.join(' + ')} = <b>${total}</b>` : `<b>${total}</b>`;
-  display.innerHTML = `<div class="dice-row">${faces}</div><div class="dice-sum">${sum} pas</div>`;
+  display.innerHTML = `${row}<div class="dice-sum">${sum} pas</div>`;
   display.classList.remove('hidden');
   placeDice(true);
   clearTimeout(diceTimer);
@@ -1021,15 +1022,16 @@ function showDice(rolls, ms) {
 const MIN_ROLL_MS = 300;
 const SHOW_TOTAL_MS = 900; // durée minimale d'affichage du total des dés
 
-// Dés du joueur lancés en 3D ; leur total s'affiche quand ils s'arrêtent. Sans lancer en 3D
-// (bibliothèque de physique pas encore chargée, effet trop bref), le total s'affiche tout de suite.
+// Dés du joueur lancés en 3D ; seul leur total s'affiche, quand ils s'arrêtent. Sans lancer en 3D
+// (bibliothèque de physique pas encore chargée, effet trop bref), les dés à plat et le total
+// s'affichent tout de suite.
 function rollDice(effect, ms) {
   const mine = session;
   if (!mine) return Promise.resolve();
   const roll = ms >= MIN_ROLL_MS
     ? mine.renderer3d.rollDice(effect.rolls, effect.playerId, ms, (left) => {
       // Assez longtemps pour être lu, même si l'écran rame et que l'arrêt des dés arrive tard
-      if (session === mine) showDice(effect.rolls, Math.max(left, SHOW_TOTAL_MS));
+      if (session === mine) showDice(effect.rolls, Math.max(left, SHOW_TOTAL_MS), { faces: false });
     })
     : null;
   if (roll) return roll;
