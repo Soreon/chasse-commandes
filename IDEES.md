@@ -39,5 +39,5 @@ Liste mise de côté après la revue du 27/11/2026. Rien de tout cela n'est comm
 - Reste calqué sur le jeu d'origine : le nom « Chasse-Commandes » (gardé pour l'instant ;
   « Archipéage » a été évoqué) et le tracé de sept plateaux (Secret, Royal, Vaisseau, Pot de miel,
   Crâne, Coupe, Clé), seulement renommés. À terme : des plateaux propres, créés avec l'éditeur.
-- La Tirelire est encore dessinée comme un dé violet (vue 3D, minimap, étiquette) : lui donner
+- La Tirelire est encore dessinée comme un dé violet (vue 3D, étiquette) : lui donner
   une forme de tirelire.

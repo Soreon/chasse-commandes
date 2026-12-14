@@ -14,7 +14,6 @@ import { openRoom, joinRoom, inviteLink, codeFromHash, normalizeCode, failureMes
 import { MAX_PLAYERS } from './online/referee.js';
 import { newToken } from './online/client.js';
 import { engineFingerprint } from './online/sync.js';
-import { Renderer } from './renderer.js';
 import { Renderer3D } from './renderer3dThree.js';
 import { MapBuilder } from './mapBuilder.js';
 import { escapeHtml, tileTooltipHTML, showTooltip, hideTooltip } from './tooltip.js';
@@ -107,9 +106,9 @@ function paintRange(input) {
 
 const SPEEDS = [1, 2, 4];
 const SETTINGS_KEY = 'chasseCommandes.reglages';
-const MAX_LOG_ENTRIES = 80;
+const MAX_LOG_ENTRIES = 300; // lignes gardées dans l'historique (☰)
 
-// Partie affichée : { id, game, controller, renderer2d, renderer3d, log, cancelAsk, pick, relabel, online }
+// Partie affichée : { id, game, controller, renderer3d, log, cancelAsk, pick, relabel, online }
 // (`online` : partie en ligne ; `game` peut alors être remplacée par une partie reconstruite)
 let session = null;
 // Partie en ligne : { role, session (js/online/session.js), seats, lobby, refusal } ; elle survit
@@ -292,10 +291,6 @@ function launch(game, { online = null } = {}) {
   $('log-entries').innerHTML = '';
   $('notif-stack').innerHTML = '';
   $('dice-display').classList.add('hidden');
-  setActionButtons(null);
-
-  const renderer2d = new Renderer($('board-canvas'));
-  renderer2d.loadImages();
 
   const renderer3d = new Renderer3D();
   try {
@@ -304,7 +299,6 @@ function launch(game, { online = null } = {}) {
     // Pas de WebGL (accélération graphique coupée, carte graphique refusée) : retour au menu,
     // qui dit quoi faire, plutôt qu'un écran de jeu vide
     console.error(e);
-    renderer2d.dispose();
     if (online) leaveOnline();
     else keepScreenAwake(false);
     $('no-3d').hidden = false;
@@ -334,7 +328,7 @@ function launch(game, { online = null } = {}) {
   renderer3d.webglRenderer.domElement.addEventListener('webglcontextlost', () => log.error('3d', 'contexte WebGL perdu'));
   renderer3d.webglRenderer.domElement.addEventListener('webglcontextrestored', () => log.ui('contexte WebGL rétabli'));
   session = {
-    id: ++sessionCounter, game, controller, renderer2d, renderer3d, log, cancelAsk: null, pick: null, relabel: null, online: !!online,
+    id: ++sessionCounter, game, controller, renderer3d, log, cancelAsk: null, pick: null, relabel: null, online: !!online,
   };
 
   const tooltipEl = $('tile-tooltip');
@@ -351,16 +345,9 @@ function launch(game, { online = null } = {}) {
     saveSettings();
     refreshControlButtons();
   };
-  renderer2d.onTileHover = hover;
-  renderer2d.onTileClick = (tileId) => {
-    if (!session) return;
-    if (session.pick) {
-      if (session.pick.ids.has(tileId)) session.pick.finish(tileId);
-    } else {
-      renderer3d.focusTile(tileId);
-    }
-  };
 
+  // Les deux rangées de l'interface dès maintenant : la vue 3D se cadre sur ce qu'elles laissent libre
+  updateHUD(game);
   refreshControlButtons();
   updateViewInsets(true);
 
@@ -371,7 +358,9 @@ function launch(game, { online = null } = {}) {
     .catch((e) => {
       console.error(e);
       log.error('boucle de jeu', e.message, { stack: e.stack, pending: game.pending });
-      addLogEntry(`Erreur : ${e.message} (le journal de la partie en garde le détail)`, 'negative');
+      addLogEntry(`Erreur : ${e.message}`, 'negative');
+      // La partie ne peut plus avancer : on le dit, l'historique n'étant plus affiché en permanence
+      if (session === mine) showMessage('Le jeu a rencontré une erreur. Le journal détaillé en garde la trace : ☰, puis Historique.');
     });
   return true;
 }
@@ -387,27 +376,29 @@ function endSession() {
   if (!onlinePlay) keepScreenAwake(false); // au salon (revanche), l'écran reste allumé
   ended.log.ui('fin de session', { over: ended.game.over, turn: ended.game.turnNumber });
   ended.log.dispose();
-  ended.renderer2d.dispose();
   ended.renderer3d.dispose();
   closeModal();
   closeBanner();
   hideTooltip($('tile-tooltip'));
   setHudMenu(false);
+  setPlayerSheet(null);
+  setHandOpen(false);
+  $('history-overlay').classList.add('hidden');
   $('quit-overlay').classList.add('hidden');
   $('announce-banner').classList.add('hidden');
 }
 
-// === Barre du haut : menu, pause, vitesse, caméra ===
+// === Commandes de la partie (volet du bouton ☰) : menu, pause, vitesse, historique, caméra ===
 
-// Bouton de la barre du haut : icône et libellé (le libellé peut porter une puce, ex. « ×2 »)
-function setHudButton(id, iconName, labelHTML) {
+// Bouton du volet : icône et libellé, suivis d'une puce éventuelle (ex. « ×2 »)
+function setHudButton(id, iconName, label, chip = '') {
   const btn = $(id);
-  const html = `${icon(iconName)}<span class="hud-label">${labelHTML}</span>`;
+  const html = `${icon(iconName)}<span class="hud-label">${label}</span>${chip ? `<span class="hud-chip">${chip}</span>` : ''}`;
   if (btn.innerHTML !== html) btn.innerHTML = html;
 }
 
 function refreshControlButtons() {
-  setHudButton('btn-speed', 'speed', `Vitesse<span class="wide-only"> ×${settings.speed}</span></span><span class="hud-chip compact-only">×${settings.speed}`);
+  setHudButton('btn-speed', 'speed', 'Vitesse', `×${settings.speed}`);
   $('btn-follow').classList.toggle('active', settings.follow);
   $('btn-follow').setAttribute('aria-pressed', String(settings.follow));
   $('btn-recenter').classList.toggle('hidden', settings.follow);
@@ -429,17 +420,33 @@ function refreshControlButtons() {
   $('btn-fullscreen').classList.toggle('active', fullscreen);
 }
 
-// Sur téléphone, les commandes sont repliées derrière le bouton ☰
+// Les commandes sont repliées derrière le bouton ☰
 function setHudMenu(open) {
   $('hud-top').classList.toggle('menu-open', open);
   $('btn-hud-menu').setAttribute('aria-expanded', String(open));
 }
 $('btn-hud-menu').addEventListener('click', () => setHudMenu(!$('hud-top').classList.contains('menu-open')));
 $('btn-controls-close').addEventListener('click', () => setHudMenu(false));
+
+// Historique : les dernières lignes notées par le jeu, et le journal détaillé à télécharger
+function setHistory(open) {
+  $('history-overlay').classList.toggle('hidden', !open);
+  if (open) $('message-log').scrollTop = $('message-log').scrollHeight; // les plus récentes sont en bas
+}
+$('btn-history').addEventListener('click', () => {
+  setHudMenu(false);
+  setHistory(true);
+});
+$('btn-history-close').addEventListener('click', () => setHistory(false));
+$('history-overlay').addEventListener('click', (e) => { if (e.target === e.currentTarget) setHistory(false); });
+
+// Échap referme ce qui est ouvert, le plus en avant d'abord
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if ($('hud-top').classList.contains('menu-open')) setHudMenu(false);
-  else $('debug-panel').classList.add('hidden');
+  if (!$('history-overlay').classList.contains('hidden')) setHistory(false);
+  else if ($('hud-top').classList.contains('menu-open')) setHudMenu(false);
+  else if (playerSheetId !== null) setPlayerSheet(null);
+  else if (handOpen) setHandOpen(false);
 });
 
 const QUIT_NOTES = {
@@ -506,7 +513,7 @@ function setFollowSetting(follow) {
   refreshControlButtons();
 }
 $('btn-follow').addEventListener('click', () => setFollowSetting(!settings.follow));
-// Sur téléphone, faire glisser le plateau coupe le suivi : ce bouton y revient d'un appui
+// Faire glisser le plateau coupe le suivi : ce bouton, posé sur le plateau, y revient d'un appui
 $('btn-recenter').addEventListener('click', () => setFollowSetting(true));
 
 // === Plein écran et veille ===
@@ -582,11 +589,12 @@ document.addEventListener('visibilitychange', () => {
   hiddenSince = null;
 });
 
-// === Place prise par l'interface sur le plateau (téléphone) ===
+// === Place prise par l'interface sur le plateau ===
 
 const compactLayout = window.matchMedia('(max-width: 720px), (max-height: 500px)');
-// Éléments posés sur le plateau, et le bord qu'ils occupent ('auto' : selon leur forme)
-const BOARD_COVERS = [['hud-top', 'top'], ['hud-bottom', 'bottom'], ['players-panel', 'auto'], ['modal-content', 'auto']];
+// Éléments posés sur le plateau, et le bord qu'ils occupent ('auto' : selon leur forme). Les
+// volets ouverts (commandes, fiche d'un joueur, main) ne comptent pas : ils sont de passage.
+const BOARD_COVERS = [['hud-top', 'top'], ['hud-bottom', 'bottom'], ['modal-content', 'auto']];
 const MIN_FREE_SHARE = 0.4; // part de la largeur et de la hauteur du plateau qui reste toujours libre
 // Écran bas (téléphone en paysage) : la vue vise un peu plus bas encore, pour que les annonces
 // affichées en haut ne tombent pas sur le pion suivi
@@ -597,26 +605,42 @@ const ANNOUNCE_ROOM = 36;
 // de la zone libre, et les bandeaux s'y centrent (variables CSS --inset-*).
 function updateViewInsets(immediate = false) {
   const container = $('board-container');
-  // Sur ordinateur, la colonne des joueurs occupe la droite du plateau ; la fenêtre de décision
-  // monte du bas, au centre de ce qui reste
+  const box = container.getBoundingClientRect();
+  // Sur grand écran, la fenêtre de décision est étroite mais monte du bas, comme sur téléphone
   const covers = BOARD_COVERS.map(([id, side]) => ({
     rect: $(id).getBoundingClientRect(),
     side: !compactLayout.matches && id === 'modal-content' ? 'bottom' : side,
   }));
-  const insets = coveredInsets(container.getBoundingClientRect(), covers, MIN_FREE_SHARE);
+  const insets = coveredInsets(box, covers, MIN_FREE_SHARE);
 
   for (const side of Object.keys(insets)) container.style.setProperty(`--inset-${side}`, `${Math.round(insets[side])}px`);
-  // Bas des fiches des joueurs : la marge du haut peut être plus courte (fenêtre ouverte), les
-  // notifications, elles, restent dessous
-  const players = $('players-panel').getBoundingClientRect();
-  container.style.setProperty('--players-bottom', `${Math.round(Math.max(0, players.bottom - container.getBoundingClientRect().top))}px`);
-  // Les notifications suivent la marge du haut : les dés restent dessous
-  placeDice();
+  // Bas de la rangée du haut : la marge du haut peut être plus courte (fenêtre ouverte), les
+  // bandeaux et les notifications, eux, restent sous les fiches des joueurs
+  const topRow = $('hud-top').getBoundingClientRect();
+  container.style.setProperty('--top-row-bottom', `${Math.round(Math.max(0, topRow.bottom - box.top))}px`);
+  noteBannerBottom();
   if (session) {
     const top = insets.top + (compactLayout.matches && lowScreen.matches ? ANNOUNCE_ROOM : 0);
     session.renderer3d.setViewInsets({ ...insets, top }, immediate);
   }
 }
+
+// Bas du bandeau affiché en haut du plateau (choix ou annonce) : les notifications et le total des
+// dés passent dessous (--banner-bottom). Mesuré sans les animations d'entrée.
+function noteBannerBottom() {
+  const container = $('board-container');
+  let bottom = 0;
+  for (const id of ['choice-banner', 'announce-banner']) {
+    // Écran bas : le bandeau de choix est en bas du plateau (voir le CSS), il ne gêne rien en haut
+    if (id === 'choice-banner' && lowScreen.matches) continue;
+    const banner = $(id);
+    if (banner.offsetHeight > 0) bottom = Math.max(bottom, banner.offsetTop + banner.offsetHeight);
+  }
+  container.style.setProperty('--banner-bottom', `${Math.round(bottom)}px`);
+  placeDice();
+}
+const bannerObserver = new ResizeObserver(noteBannerBottom);
+for (const id of ['choice-banner', 'announce-banner']) bannerObserver.observe($(id));
 
 let insetsQueued = false;
 function queueViewInsets() {
@@ -639,28 +663,25 @@ document.addEventListener('pointerdown', (e) => {
   lastPointerType = e.pointerType;
   // Toucher l'écran referme l'infobulle affichée (un appui sur une case en rouvre une)
   if (e.pointerType === 'touch') hideTooltip($('tile-tooltip'));
+  // Un appui ailleurs referme le volet ouvert : commandes, fiche d'un joueur, main
   if (!e.target.closest('#hud-controls, #btn-hud-menu')) setHudMenu(false);
-  // Un appui ailleurs que sur la main ou sa bulle repose la carte ouverte
-  if (openCardId !== null && !e.target.closest('#card-bubble, #hand-cards .card')) openCard(null);
+  if (playerSheetId !== null && !e.target.closest('#player-sheet, .chip')) setPlayerSheet(null);
+  if (handOpen && !e.target.closest('#player-hand, #btn-hand')) setHandOpen(false);
+  // Dans la main, un appui ailleurs que sur une carte ou ses pouvoirs repose la carte touchée
+  // (sauf sur la croix : le volet rapetisserait sous le doigt avant qu'elle ne le ferme)
+  else if (openCardId !== null && !e.target.closest('#card-bubble, #hand-cards .card, #btn-hand-close')) openCard(null);
 }, true);
 
-// Un appui sur un élément d'une fiche de joueur affiche l'explication que la souris montre au
-// survol (attribut title)
+// Un appui sur un élément de la fiche détaillée d'un joueur affiche l'explication que la souris
+// montre au survol (attribut title)
 document.addEventListener('click', (e) => {
   if (lastPointerType !== 'touch') return;
-  const el = e.target.closest('.player-info-card [title]');
+  const el = e.target.closest('#player-sheet [title]');
   if (!el) return;
   const rect = el.getBoundingClientRect();
   showTooltip($('tile-tooltip'), `<div class="tt-text">${escapeHtml(el.title)}</div>`, rect.left + rect.width / 2, rect.top + 14, true);
 });
 
-// Fiches des joueurs réduites (téléphone) : un appui hors des éléments expliqués les déplie
-$('players-list').addEventListener('click', (e) => {
-  if (!compactLayout.matches || e.target.closest('[title]')) return;
-  $('players-panel').classList.toggle('expanded');
-});
-
-$('debug-toggle').addEventListener('click', () => $('debug-panel').classList.toggle('hidden'));
 $('opt-scenery').addEventListener('change', (e) => {
   settings.scenery = e.target.checked;
   saveSettings();
@@ -747,23 +768,23 @@ function requirementText(handDef) {
 
 // === Affichage de l'état ===
 
-// États en cours : icône (et son nombre) partout, libellé sur grand écran ou fiches dépliées
-function statusChips(game, player) {
-  const chips = [];
-  const chip = (kind, iconName, text, title, num = '') => chips.push(
-    `<span class="p-chip ${kind}" title="${escapeHtml(title)}">${icon(iconName)}<span class="chip-text">${text}</span>${num !== '' ? `<span class="num">${num}</span>` : ''}</span>`,
-  );
-  if (player.stunned) chip('stun', 'bolt', 'Étourdi', 'Étourdi : passera son prochain tour');
-  if (player.confusedTurns > 0) chip('confuse', 'spiral', 'Confus', 'Confus : part au hasard aux croisements', player.confusedTurns);
-  if (player.gpProtector > 0) chip('shield', 'shield', 'Protégé', 'Bouclier : prochaine perte de pièces bloquée', player.gpProtector > 1 ? player.gpProtector : '');
-  if (player.doubleTollTurns > 0) chip('toll', 'coin', 'Péage ×2', 'Péages doublés', player.doubleTollTurns);
-  if (player.starTurns > 0) chip('good', 'star', 'Bonne étoile', 'Bonne étoile : des pièces en plus à chaque tour', player.starTurns);
-  if (player.catTurns > 0) chip('bad', 'cat', 'Chat noir', 'Chat noir : des pièces en moins à chaque tour', player.catTurns);
+// États en cours d'un joueur : [{ kind, icon, text, num }]. `text` dit ce que l'état fait, `num`
+// ce qu'il en reste. La petite fiche du joueur n'en montre que l'icône, sa fiche détaillée tout.
+function playerEffects(game, player) {
+  const effects = [];
+  const add = (kind, iconName, text, num = '') => effects.push({ kind, icon: iconName, text, num });
+  const turns = n => `${n} tour${n > 1 ? 's' : ''}`;
+  if (player.stunned) add('stun', 'bolt', 'Étourdi : passera son prochain tour');
+  if (player.confusedTurns > 0) add('confuse', 'spiral', 'Confus : part au hasard aux croisements', turns(player.confusedTurns));
+  if (player.gpProtector > 0) add('shield', 'shield', 'Bouclier : prochaine perte de pièces bloquée', player.gpProtector > 1 ? `×${player.gpProtector}` : '');
+  if (player.doubleTollTurns > 0) add('toll', 'coin', 'Péages doublés', turns(player.doubleTollTurns));
+  if (player.starTurns > 0) add('good', 'star', 'Bonne étoile : des pièces en plus à chaque tour', turns(player.starTurns));
+  if (player.catTurns > 0) add('bad', 'cat', 'Chat noir : des pièces en moins à chaque tour', turns(player.catTurns));
   const cube = game.cubeOf(player.id);
-  if (cube) chip('cube', 'die', 'Tirelire', `Sur une Tirelire : elle se brise et paie ${cube.accumulatedGP} pièces ou plus dans ${cube.counter} pas`, `${cube.counter} pas`);
-  if (game.magpieEffect && game.magpieEffect.playerId === player.id) chip('good', 'gem', 'Pie voleuse', 'La pie voleuse prend des pièces aux adversaires', game.magpieEffect.turnsLeft);
-  if (player.boosterPercent > RULES.boosterStart) chip('boost', 'boost', 'Booster', 'Multiplicateur du Booster', `${player.boosterPercent} %`);
-  return chips.join('');
+  if (cube) add('cube', 'die', `Sur une Tirelire : elle se brise et paie ${gp(cube.accumulatedGP)} pièces ou plus`, `dans ${cube.counter} pas`);
+  if (game.magpieEffect && game.magpieEffect.playerId === player.id) add('good', 'gem', 'La pie voleuse prend des pièces aux adversaires', turns(game.magpieEffect.turnsLeft));
+  if (player.boosterPercent > RULES.boosterStart) add('boost', 'boost', 'Multiplicateur du Booster', `${player.boosterPercent} %`);
+  return effects;
 }
 
 // === Joueur de cet appareil ===
@@ -792,14 +813,13 @@ function decidesHere(game, playerId) {
   return game.players[playerId].isHuman;
 }
 
-function playerTags(game, p, isCurrent) {
+// Étiquettes posées sur le bandeau d'un joueur, en ligne : sa propre place, un siège qui ne
+// répond plus, un siège confié à l'IA
+function playerTags(game, p) {
   const tags = [];
-  if (isCurrent) tags.push('<span class="p-tag turn">joue</span>');
   if (session?.online && p.id === localPlayerId(game)) tags.push('<span class="p-tag you">vous</span>');
   const seat = seatOf(p.id);
-  if (!p.isHuman) {
-    if (!isCurrent) tags.push('<span class="p-tag">IA</span>');
-  } else if (seat) {
+  if (p.isHuman && seat) {
     if (!seat.connected) tags.push('<span class="p-tag away" title="La connexion avec ce joueur est coupée">absent</span>');
     else if (seat.silent) tags.push('<span class="p-tag away" title="Ce joueur ne donne plus signe de vie">muet</span>');
     if (seat.ai === 'self') tags.push('<span class="p-tag" title="Ce joueur laisse l\'IA jouer à sa place">IA</span>');
@@ -808,7 +828,14 @@ function playerTags(game, p, isCurrent) {
   return tags.join('');
 }
 
-// Hôte d'une partie en ligne : confier à l'IA la place d'un joueur qui ne répond plus, ou la lui rendre
+// Siège d'une partie en ligne dont le joueur ne répond plus
+function isAway(p) {
+  const seat = seatOf(p.id);
+  return !!seat && (!seat.connected || seat.silent);
+}
+
+// Hôte d'une partie en ligne : confier à l'IA la place d'un joueur qui ne répond plus, ou la lui
+// rendre (boutons de la fiche détaillée du joueur)
 function hostActions(p) {
   const seat = seatOf(p.id);
   if (!seat || onlinePlay?.role !== 'host' || p.eliminated) return '';
@@ -821,17 +848,7 @@ function hostActions(p) {
   return '';
 }
 
-$('players-list').addEventListener('click', (e) => {
-  const button = e.target.closest('button[data-act]');
-  if (!button || onlinePlay?.role !== 'host') return;
-  const playerId = Number(button.dataset.player);
-  const { referee } = onlinePlay.session;
-  if (button.dataset.act === 'take-over') referee.takeOver(playerId);
-  else referee.handBack(playerId);
-  session?.log.ui(button.dataset.act, { playerId });
-});
-
-// Gain ou perte de pièces : la fiche le montre un moment à la place de la fortune
+// Gain ou perte de pièces : la petite fiche du joueur le montre un moment sur son bandeau
 const GAIN_MS = 1500;
 let gainTimer = null;
 function noteGains(game) {
@@ -851,95 +868,146 @@ function noteGains(game) {
   return gains;
 }
 
+// Réécrit le contenu d'un élément seulement s'il change : un appui en cours garde sa cible
+const writtenHTML = new WeakMap();
+function setHTML(el, html) {
+  if (writtenHTML.get(el) === html) return;
+  writtenHTML.set(el, html);
+  el.innerHTML = html;
+}
+
 const CHECKPOINT_NAMES = { red: 'rouge', blue: 'bleu', yellow: 'jaune', green: 'vert' };
+const checkpointSquares = p => Object.keys(CHECKPOINT_NAMES).map(c => `<i class="p-cp ${c}${p.checkpoints[c] ? ' active' : ''}"></i>`).join('');
+// Part de l'objectif qu'atteint la fortune d'un joueur, en %
+const fortuneShare = (game, p) => Math.max(0, Math.min(100, Math.round(game.netWorth(p) / game.gpGoal * 100)));
 
-function updateHUD(game) {
-  const current = game.currentPlayer;
-  const myTurn = !game.over && decidesHere(game, current.id);
+// Petite fiche d'un joueur, dans la rangée du haut : son nom, ses pièces en poche, ses états en
+// cours (l'icône seule), ses checkpoints à droite et la jauge de sa fortune. Le cadre doré
+// désigne celui qui joue. Le reste est dans sa fiche détaillée (playerSheetHTML).
+function chipHTML(game, p, gain, now) {
+  const isCurrent = p.id === game.currentPlayer.id && !game.over;
+  const effects = playerEffects(game, p);
+  const cash = gp(p.gp);
+  // À partir de 10 000 pièces, des chiffres plus petits (voir .chip-cash) et moins de place pour les états
+  const cashSize = cash.length > 6 ? ' huge' : cash.length > 5 ? ' long' : '';
+  const iconSize = effects.length > 1 || cashSize ? 7 : 14;
+  // Par colonnes de deux : une colonne qui n'a pas la place disparaît en entier (voir .chip-fx)
+  const fxColumns = [];
+  for (let i = 0; i < effects.length; i += 2) fxColumns.push(effects.slice(i, i + 2));
+  const fxWidth = iconSize === 14 ? 14 : fxColumns.length * 9 - 2;
+  const fx = effects.length
+    ? `<span class="chip-fx" style="--w:${fxWidth}px">${fxColumns.map(column =>
+      `<span class="fx-col">${column.map(e => `<span class="fx-${e.kind}">${icon(e.icon, iconSize)}</span>`).join('')}</span>`).join('')}</span>`
+    : '';
+  const gainTag = gain && gain.until > now && gain.delta !== 0
+    ? `<span class="chip-gain ${gain.delta > 0 ? 'up' : 'down'}">${gain.delta > 0 ? '+' : '−'}${gp(Math.abs(gain.delta))}</span>`
+    : '';
+  const summary = p.eliminated
+    ? `${p.name} : faillite`
+    : `${p.name} : ${gp(p.gp)} pièces en poche, fortune de ${gp(game.netWorth(p))} pièces sur ${gp(game.gpGoal)}`;
+  const body = p.eliminated ? `<span class="chip-out">${icon('warn')}Faillite</span>` : `
+      <span class="chip-cash${cashSize}">${cash}</span>${fx}
+      <span class="chip-cps">${checkpointSquares(p)}</span>`;
+  return `<button class="chip${isCurrent ? ' active' : ''}${p.eliminated ? ' eliminated' : ''}${isAway(p) ? ' away' : ''}"
+      style="--pc:${escapeHtml(p.color)};--pc-bar:${escapeHtml(gaugeColor(p.color))}" data-player="${p.id}" title="${escapeHtml(summary)}">
+    <span class="chip-head"><span class="chip-name">${escapeHtml(p.name)}</span>${playerTags(game, p)}${gainTag}</span>
+    <span class="chip-body">${body}</span>
+    <span class="chip-bar"><i style="width:${fortuneShare(game, p)}%"></i></span>
+  </button>`;
+}
 
-  // Barre du haut : numéro du tour et à qui c'est de jouer
-  $('turn-number').textContent = game.turnNumber;
-  $('turn-dot').style.background = current.color;
-  $('turn-who').textContent = myTurn ? 'À vous de jouer' : `${current.name} joue…`;
-  $('turn-status').classList.toggle('my-turn', myTurn);
+// Fiche détaillée d'un joueur, ouverte en touchant sa petite fiche : tout y est en toutes lettres
+let playerSheetId = null;
 
-  // Barre du bas : rappel au-dessus des boutons d'action
-  $('action-status').textContent = myTurn ? 'À vous de jouer' : `Tour de ${current.name}`;
-  $('action-panel').classList.toggle('my-turn', myTurn);
+function playerSheetHTML(game, p) {
+  const owned = game.tiles.filter(t => t.owner === p.id).length;
+  const done = Object.keys(CHECKPOINT_NAMES).filter(c => p.checkpoints[c]).map(c => CHECKPOINT_NAMES[c]);
+  const body = p.eliminated ? `<div class="chip-out">${icon('warn')}Faillite</div>` : `
+    <div class="ps-rows">
+      <span>Pièces en poche</span><span class="v">${gp(p.gp)}</span>
+      <span>Fortune<small>pièces + parcelles</small></span><span class="v">${gp(game.netWorth(p))} / ${gp(game.gpGoal)}</span>
+      <div class="ps-gauge"><i style="width:${fortuneShare(game, p)}%"></i></div>
+      <span>Parcelles</span><span class="v">${owned}</span>
+      <span>Cartes en main</span><span class="v">${p.hand.length}</span>
+      <span title="Les 4 checkpoints donnent le bonus de tour.">Checkpoints<small>${done.length ? done.join(', ') : 'aucun'}</small></span><span class="ps-cps">${checkpointSquares(p)}</span>
+    </div>
+    ${playerEffects(game, p).map(e => `<div class="ps-fx fx-${e.kind}">${icon(e.icon)}<span>${escapeHtml(e.text)}</span>${e.num ? `<span class="num">${e.num}</span>` : ''}</div>`).join('')}`;
+  return `<div class="ps-head"><span class="ps-name">${escapeHtml(p.name)}</span>${playerTags(game, p)}
+      <button class="sheet-x" data-act="close" aria-label="Fermer la fiche">${icon('close')}</button></div>
+    ${body}${hostActions(p)}`;
+}
 
-  // Main du joueur de cet appareil (toujours visible, même pendant le tour des autres)
-  const viewerId = localPlayerId(game);
-  const viewer = viewerId === null ? null : game.players[viewerId];
-  const handEl = $('hand-cards');
-  handEl.innerHTML = '';
-  if (viewer) {
-    if (viewer.eliminated) {
-      handEl.innerHTML = '<span class="hand-note">Vous êtes en faillite : la partie continue sans vous.</span>';
-    } else {
-      for (const card of viewer.hand) handEl.appendChild(cardElement(card, { inHand: true }));
-      if (viewer.hand.length === 0) handEl.innerHTML = '<span class="hand-note">Aucune carte en main.</span>';
-    }
+function setPlayerSheet(playerId) {
+  playerSheetId = playerId;
+  if (session) refreshPlayerSheet(session.game);
+  else $('player-sheet').classList.add('hidden');
+}
+
+// Met la fiche détaillée en accord avec l'état du jeu (appelé à chaque rafraîchissement)
+function refreshPlayerSheet(game) {
+  const sheet = $('player-sheet');
+  const p = playerSheetId === null ? null : game.players[playerSheetId] || null;
+  if (!p) playerSheetId = null;
+  sheet.classList.toggle('hidden', !p);
+  for (const chip of $('players-list').children) chip.setAttribute('aria-expanded', String(!!p && Number(chip.dataset.player) === p.id));
+  setHTML(sheet, p ? playerSheetHTML(game, p) : '');
+  if (!p) return;
+  sheet.classList.toggle('away', isAway(p));
+  sheet.style.setProperty('--pc', p.color);
+  sheet.style.setProperty('--pc-bar', gaugeColor(p.color));
+  // Sous la petite fiche touchée, sans dépasser de la rangée
+  const row = $('hud-top');
+  const chip = $('players-list').querySelector(`[data-player="${p.id}"]`);
+  const left = chip ? chip.getBoundingClientRect().left - row.getBoundingClientRect().left : 0;
+  sheet.style.left = `${Math.max(0, Math.min(left, row.clientWidth - sheet.offsetWidth))}px`;
+}
+window.addEventListener('resize', () => { if (session && playerSheetId !== null) refreshPlayerSheet(session.game); });
+
+$('players-list').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  const playerId = Number(chip.dataset.player);
+  setPlayerSheet(playerSheetId === playerId ? null : playerId);
+});
+$('player-sheet').addEventListener('click', (e) => {
+  if (e.target.closest('[data-act=close]')) {
+    setPlayerSheet(null);
+    return;
   }
-  $('hand-count').textContent = viewer && !viewer.eliminated ? `${viewer.hand.length} / ${RULES.maxHandSize}` : '';
-  refreshHand(game);
+  const button = e.target.closest('button[data-act]');
+  if (!button || onlinePlay?.role !== 'host') return;
+  const playerId = Number(button.dataset.player);
+  const { referee } = onlinePlay.session;
+  if (button.dataset.act === 'take-over') referee.takeOver(playerId);
+  else referee.handBack(playerId);
+  session?.log.ui(button.dataset.act, { playerId });
+});
+
+// Tout ce qui dépend de l'état du jeu : les petites fiches des joueurs, la fiche détaillée
+// ouverte, la rangée du bas et la main
+function updateHUD(game) {
+  $('turn-number').textContent = game.turnNumber;
 
   const gains = noteGains(game);
   const now = performance.now();
-  const listEl = $('players-list');
-  listEl.innerHTML = '';
-  for (const p of game.players) {
-    const net = game.netWorth(p);
-    const ownedTiles = game.tiles.filter(t => t.owner === p.id).length;
-    const isCurrent = p.id === current.id && !game.over;
-    const seat = seatOf(p.id);
-    const away = !!seat && (!seat.connected || seat.silent);
-    const div = document.createElement('div');
-    div.className = `player-info-card${isCurrent ? ' active' : ''}${p.eliminated ? ' eliminated' : ''}${away ? ' away' : ''}`;
-    div.style.setProperty('--pc', p.color);
-    div.style.setProperty('--pc-bar', gaugeColor(p.color));
-
-    const checkpoints = Object.keys(CHECKPOINT_NAMES)
-      .map(c => `<span class="p-cp ${c}${p.checkpoints[c] ? ' active' : ''}"></span>`)
-      .join('');
-    const cpDone = Object.keys(CHECKPOINT_NAMES).filter(c => p.checkpoints[c]).map(c => CHECKPOINT_NAMES[c]);
-    const progress = Math.max(0, Math.min(100, Math.round(net / game.gpGoal * 100)));
-    const gain = gains[p.id];
-    const fortune = gain && gain.until > now && gain.delta !== 0
-      ? `<span class="p-gain ${gain.delta > 0 ? 'up' : 'down'}">${gain.delta > 0 ? '+' : '−'}${gp(Math.abs(gain.delta))} pièces</span>`
-      : `<span class="label wide-only">Fortune</span><span class="p-fortune-num">${gp(net)} / ${gp(game.gpGoal)}</span>`;
-    div.innerHTML = `
-      <div class="p-head"><span class="p-name">${escapeHtml(p.name)}</span><span class="p-tags">${playerTags(game, p, isCurrent)}</span></div>
-      <div class="p-body">
-      ${p.eliminated ? `<div class="p-out">${icon('warn')}Faillite</div>` : `
-        <div class="p-top">
-          <div class="p-money"><span class="p-gp">${gp(p.gp)}</span><span class="p-unit">pièces<span class="wide-only"> en poche</span></span></div>
-          <div class="p-fortune" title="Fortune = pièces en poche + valeur des parcelles : ${gp(net)} pièces. Objectif : ${gp(game.gpGoal)} pièces">${fortune}</div>
-        </div>
-        <div class="p-progress"><div style="width:${progress}%"></div></div>
-        <div class="p-stats">
-          <span class="p-stat" title="Parcelles possédées : ${ownedTiles}">${icon('tile')}<span>${ownedTiles}<span class="wide-only"> ${ownedTiles > 1 ? 'parcelles' : 'parcelle'}</span></span></span>
-          <span class="p-stat" title="Cartes en main : ${p.hand.length}">${icon('card')}<span>${p.hand.length}<span class="wide-only"> ${p.hand.length > 1 ? 'cartes' : 'carte'}</span></span></span>
-          <span class="p-cp-wrap" title="Checkpoints activés : ${cpDone.length ? cpDone.join(', ') : 'aucun'}. Les 4 donnent le bonus de tour."><span class="label">Checkpoints</span><span class="p-checkpoints">${checkpoints}</span></span>
-        </div>
-        <div class="p-status">${statusChips(game, p)}</div>
-      `}
-      </div>
-      ${hostActions(p)}
-    `;
-    listEl.appendChild(div);
-  }
+  setHTML($('players-list'), game.players.map(p => chipHTML(game, p, gains[p.id], now)).join(''));
+  refreshPlayerSheet(game);
+  refreshHand(game);
 }
 
+// Une ligne de plus dans l'historique (☰)
 function addLogEntry(message, style) {
   const container = $('log-entries');
+  const log = $('message-log');
+  // Historique ouvert et lu plus haut : on ne ramène pas le lecteur en bas
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
   const entry = document.createElement('div');
   const turnLine = !style && message.startsWith('— ');
   entry.className = `log-entry${style ? ` ${style}` : ''}${turnLine ? ' turn' : ''}`;
   entry.textContent = message;
   container.appendChild(entry);
   while (container.children.length > MAX_LOG_ENTRIES) container.removeChild(container.firstChild);
-  const log = $('message-log');
-  log.scrollTop = log.scrollHeight;
+  if (atBottom) log.scrollTop = log.scrollHeight;
 }
 
 // Montants en pièces mis en avant dans un texte (échappé)
@@ -959,9 +1027,9 @@ function showNotif(emoji, text, style = 'info') {
   placeDice();
 }
 
-// Les dés ne doivent pas cacher les notifications (téléphone : les deux sont en haut du plateau).
-// Ils passent dessous s'il reste la place au-dessus du journal, sinon à côté, du côté libre.
-// Ils ne reviennent pas à leur place tant qu'ils sont affichés.
+// Le total des dés ne doit pas cacher les notifications (téléphone : les deux sont en haut du plateau).
+// Il passe dessous s'il reste la place au-dessus de la rangée du bas, sinon à côté, du côté libre.
+// Il ne revient pas à sa place tant qu'il est affiché.
 function placeDice(reset = false) {
   const display = $('dice-display');
   if (reset) {
@@ -977,11 +1045,9 @@ function placeDice(reset = false) {
   const area = parent.getBoundingClientRect();
   const inset = side => parseFloat(getComputedStyle(parent).getPropertyValue(`--inset-${side}`)) || 0;
 
-  // Dessous, si le journal (ou le bas du plateau libre) le permet
+  // Dessous, s'il reste de la place au-dessus de la rangée du bas
   const below = Math.max(...toasts.map(r => r.bottom)) + 8;
-  let floor = area.bottom - inset('bottom');
-  const log = $('message-log').getBoundingClientRect();
-  if (log.height > 0 && log.right > dice.left && log.left < dice.right) floor = Math.min(floor, log.top);
+  const floor = area.bottom - inset('bottom');
   if (below + dice.height <= floor - 8) {
     display.style.top = `${below - area.top}px`;
     return;
@@ -1038,24 +1104,6 @@ function rollDice(effect, ms) {
   if (roll) return roll;
   showDice(effect.rolls, ms - 100);
   return Promise.resolve();
-}
-
-// Pion en mouvement sur la minimap, en même temps que dans la vue 3D
-function animateMinimap(effect, ms) {
-  const mine = session;
-  return new Promise((resolve) => {
-    const start = performance.now();
-    const frame = (now) => {
-      if (session !== mine) return resolve();
-      const progress = Math.min(1, (now - start) / Math.max(ms, 1));
-      mine.renderer2d.render(mine.game, {
-        playerId: effect.playerId, from: effect.from, to: effect.to, progress, withCube: effect.cubeId !== null,
-      });
-      if (progress < 1) requestAnimationFrame(frame);
-      else resolve();
-    };
-    requestAnimationFrame(frame);
-  });
 }
 
 // === Fenêtre de décision et bandeau de choix ===
@@ -1142,24 +1190,29 @@ function closeBanner() {
   $('choice-buttons').innerHTML = '';
 }
 
-function setActionButtons(request) {
-  const rollBtn = $('btn-roll');
-  rollBtn.onclick = null;
-  rollBtn.disabled = !request;
-  const dice = request ? request.diceCount : 1;
-  $('roll-btn-title').textContent = dice > 1 ? `Lancer ${dice} dés` : 'Lancer le dé';
-}
+// === Rangée du bas et main de cartes ===
+// Le bouton des cartes montre la main en miniature et ouvre son volet ; y toucher une carte liste
+// les pouvoirs qu'elle permet. À côté : le dé quand on attend notre lancer, sinon le nom de celui
+// qui joue.
 
-// === Main : toucher une carte ouvre la bulle des pouvoirs qu'elle permet ===
-
-// Carte dont la bulle est ouverte, et début de tour en attente de réponse sur cet appareil
+// Volet de la main ouvert, carte touchée, et début de tour en attente de réponse sur cet appareil
+let handOpen = false;
 let openCardId = null;
 let turnAsk = null; // { request, game, player, finish }
-let bubbleHTML = '';
+let shownCardId = null; // carte dont les pouvoirs sont déjà à l'écran
 const coarsePointer = window.matchMedia('(pointer: coarse)');
 
+function setHandOpen(open) {
+  handOpen = open;
+  if (!open) openCardId = null;
+  if (session) refreshHand(session.game);
+  else $('player-hand').classList.add('hidden');
+}
+
+// Touche une carte de la main (son volet s'ouvre s'il ne l'était pas), ou la repose (null)
 function openCard(instanceId) {
   openCardId = instanceId;
+  if (instanceId !== null) handOpen = true;
   if (session) refreshHand(session.game);
 }
 
@@ -1203,47 +1256,76 @@ function cardBubbleHTML(card, viewer) {
   const keep = card.type === CardType.JOKER
     ? 'Le Joker ne se pose pas sur une parcelle.'
     : `Ou gardez-la : posée sur une parcelle libre, elle l'achète pour ${gp(cardTileGP(card))} pièces.`;
-  return `<div class="bubble-head">${typeChip(card.type)}<span class="bubble-title">${escapeHtml(card.name)}</span>
-      <button class="bubble-close" data-act="close" aria-label="Reposer la carte">${icon('close')}</button></div>
-    ${wait ? `<div class="bubble-wait">${wait}</div>` : ''}
+  return `${wait ? `<div class="bubble-wait">${wait}</div>` : ''}
     ${rows}
     <div class="bubble-keep">${keep}</div>`;
 }
 
-// Met la main et sa bulle en accord avec l'état du jeu (appelé à chaque rafraîchissement)
+// Carte en miniature, sur le bouton des cartes : la couleur de sa famille et sa valeur
+const miniCardHTML = card => `<span class="mini type-${card.type}"><span>${card.type === CardType.JOKER ? icon(CARD_TYPE_ICONS[card.type], 7) : card.value}</span></span>`;
+
+// Met la rangée du bas et le volet de la main en accord avec l'état du jeu (appelé à chaque
+// rafraîchissement)
 function refreshHand(game) {
-  const handEl = $('hand-cards');
-  const bubble = $('card-bubble');
+  const current = game.currentPlayer;
   const viewerId = localPlayerId(game);
   const viewer = viewerId === null ? null : game.players[viewerId];
+  // Main affichée : celle du joueur de cet appareil, tant qu'il est en jeu (même pendant le tour des autres)
+  const hand = viewer && !viewer.eliminated ? viewer.hand : null;
   const playable = turnAsk && viewer && turnAsk.request.playerId === viewer.id ? turnAsk.request.hands.length : 0;
-  handEl.classList.toggle('waiting', playable === 0);
-  $('hand-hint').textContent = playable > 0 ? `${coarsePointer.matches ? 'Touchez' : 'Cliquez sur'} une carte pour la jouer` : '';
 
-  const card = viewer && !viewer.eliminated ? viewer.hand.find(c => String(c.instanceId) === openCardId) : null;
+  // Le dé quand on attend notre lancer, sinon qui joue
+  const dice = turnAsk ? turnAsk.request.diceCount : 1;
+  const myTurn = !game.over && decidesHere(game, current.id);
+  $('hud-bottom').classList.toggle('my-roll', !!turnAsk);
+  $('btn-roll').hidden = !turnAsk;
+  $('roll-btn-title').textContent = dice > 1 ? `Lancer ${dice} dés` : 'Lancer le dé';
+  $('turn-plate').hidden = !!turnAsk;
+  $('turn-plate').classList.toggle('mine', myTurn);
+  $('turn-dot').style.background = current.color;
+  $('turn-who').textContent = myTurn ? 'À vous de jouer' : `${current.name} joue…`;
+
+  // Bouton des cartes : la main en miniature, et ce qu'on peut en faire quand c'est notre tour
+  const handBtn = $('btn-hand');
+  handBtn.hidden = !hand;
+  handBtn.disabled = !hand || hand.length === 0;
+  if (handBtn.disabled) handOpen = false;
+  setHTML($('hand-minis'), hand ? hand.map(miniCardHTML).join('') : '');
+  let label = '';
+  if (hand && hand.length === 0) label = 'Aucune carte';
+  else if (turnAsk) label = playable > 0 ? 'Jouer une carte' : 'Vos cartes';
+  $('hand-btn-label').textContent = label;
+  handBtn.setAttribute('aria-label', label || 'Vos cartes');
+  handBtn.setAttribute('aria-expanded', String(handOpen));
+
+  // Volet de la main
+  const sheet = $('player-hand');
+  const handEl = $('hand-cards');
+  sheet.classList.toggle('hidden', !handOpen);
+  setHTML(handEl, hand ? hand.map(card => cardElement(card, { inHand: true }).outerHTML).join('') : '');
+  handEl.classList.toggle('waiting', playable === 0);
+  $('hand-count').textContent = hand ? `${hand.length} / ${RULES.maxHandSize}` : '';
+
+  const card = hand && handOpen ? hand.find(c => String(c.instanceId) === openCardId) : null;
   if (!card) openCardId = null;
-  let openEl = null;
+  $('hand-hint').textContent = playable > 0 && !card ? `${coarsePointer.matches ? 'Touchez' : 'Cliquez sur'} une carte pour la jouer` : '';
   for (const el of handEl.querySelectorAll('.card')) {
     const open = !!card && el.dataset.instanceId === openCardId;
     el.classList.toggle('open', open);
     el.setAttribute('aria-expanded', String(open));
-    if (open) openEl = el;
   }
+  const bubble = $('card-bubble');
   bubble.classList.toggle('hidden', !card);
-  const html = card ? cardBubbleHTML(card, viewer) : '';
-  // On ne réécrit la bulle que si elle change : un appui en cours garde sa cible
-  if (bubbleHTML !== html) {
-    bubbleHTML = html;
-    bubble.innerHTML = html;
-  }
-  // Grand écran : la bulle se place au-dessus de la carte touchée
-  if (openEl && !compactLayout.matches) {
-    const bar = $('hud-bottom').getBoundingClientRect();
-    const left = openEl.getBoundingClientRect().left - bar.left - 12;
-    bubble.style.left = `${Math.max(8, Math.min(left, bar.width - bubble.offsetWidth - 8))}px`;
-  } else bubble.style.left = '';
+  bubble.setAttribute('aria-label', card ? `Pouvoirs de la carte ${card.name}` : '');
+  setHTML(bubble, card ? cardBubbleHTML(card, viewer) : '');
+  // Carte que l'on vient de toucher : si le volet est plus haut que l'écran, ses cartes restent en
+  // vue et les pouvoirs défilent au-dessus
+  if (card && shownCardId !== openCardId) sheet.scrollTop = sheet.scrollHeight;
+  shownCardId = card ? openCardId : null;
 }
 
+$('btn-hand').addEventListener('click', () => setHandOpen(!handOpen));
+$('btn-hand-close').addEventListener('click', () => setHandOpen(false));
 $('hand-cards').addEventListener('click', (e) => {
   const el = e.target.closest('.card');
   if (el) openCard(openCardId === el.dataset.instanceId ? null : el.dataset.instanceId);
@@ -1254,17 +1336,15 @@ $('hand-cards').addEventListener('keydown', (e) => {
   e.target.click();
 });
 $('card-bubble').addEventListener('click', (e) => {
-  if (e.target.closest('[data-act=close]')) return openCard(null);
   const opt = e.target.closest('.bubble-opt:not(:disabled)');
   if (!opt || !turnAsk) return;
   const { request, game, player, finish } = turnAsk;
   const cardId = openCardId;
-  openCard(null);
+  setHandOpen(false); // la fenêtre du pouvoir prend la suite ; son bouton « Retour » rouvre la main
   openHandDetail(getHandDef(opt.dataset.hand), player, request, game, finish, cardId);
 });
-compactLayout.addEventListener('change', () => { if (session) refreshHand(session.game); });
 
-// Clic sur une case du plateau (vue 3D ou minimap) parmi `tileIds`
+// Clic sur une case du plateau parmi `tileIds`
 function pickTile(tileIds, arrowsFrom = null) {
   const mine = session;
   return new Promise((resolve) => {
@@ -1273,12 +1353,10 @@ function pickTile(tileIds, arrowsFrom = null) {
       if (done) return;
       done = true;
       mine.pick = null;
-      mine.renderer2d.setPickable(null);
       mine.renderer3d.cancelPick();
       resolve(tileId);
     };
-    mine.pick = { ids: new Set(tileIds), finish };
-    mine.renderer2d.setPickable(tileIds);
+    mine.pick = { finish };
     mine.renderer3d.pickTile({ tileIds, arrowsFrom }).then((tileId) => {
       if (tileId !== null) finish(tileId);
     });
@@ -1307,17 +1385,17 @@ function upgradePreview(tile) {
 // Chaque fonction met en place l'interface d'une décision, appelle `finish(choix)` quand le
 // joueur a répondu, et retourne de quoi tout refermer.
 const ASKERS = {
-  // Début de tour : jouer un pouvoir, puis lancer
+  // Début de tour : jouer un pouvoir (depuis la main), puis lancer le dé
   turn(request, game, finish) {
     const player = game.players[request.playerId];
-    setActionButtons(request);
     $('btn-roll').onclick = () => finish({ action: 'roll' });
     turnAsk = { request, game, player, finish };
     refreshHand(game);
     return () => {
       turnAsk = null;
+      $('btn-roll').onclick = null;
+      handOpen = false;
       openCardId = null;
-      setActionButtons(null);
       closeModal();
       refreshHand(game);
     };
@@ -1531,7 +1609,7 @@ const ASKERS = {
   },
 
   teleport(request, _game, finish) {
-    openBanner('Choisissez où vous poser', 'Montgolfière : touchez une case sur le plateau ou sur la carte.', { iconName: 'portal' });
+    openBanner('Choisissez où vous poser', 'Montgolfière : touchez une case. Faites glisser le plateau pour en voir d\'autres.', { iconName: 'portal' });
     pickTile(request.tileIds).then((tileId) => {
       if (tileId !== null) finish({ tileId });
     });
@@ -1545,7 +1623,7 @@ const ASKERS = {
     const targets = request.targetIds.map(id => game.players[id]);
     const chooseTile = (target) => {
       closeModal();
-      openBanner(`Où envoyer ${target.name} ?`, 'Bourrasque : touchez une case sur le plateau ou sur la carte.', { iconName: 'target' });
+      openBanner(`Où envoyer ${target.name} ?`, 'Bourrasque : touchez une case. Faites glisser le plateau pour en voir d\'autres.', { iconName: 'target' });
       pickTile(request.tileIds).then((tileId) => {
         if (tileId !== null) finish({ targetId: target.id, tileId });
       });
@@ -1584,8 +1662,8 @@ function opponentRow(target, onClick) {
   return btn;
 }
 
-// Détail d'un pouvoir, ouvert depuis la bulle d'une carte : cartes dépensées (modifiables, celle
-// qu'on a touchée en fait partie) et cible éventuelle
+// Détail d'un pouvoir, ouvert depuis la main (pouvoirs de la carte touchée) : cartes dépensées
+// (modifiables, celle qu'on a touchée en fait partie) et cible éventuelle
 function openHandDetail(handDef, player, request, game, finish, cardId = null) {
   const opponents = game.opponentsOf(player);
   const candidates = player.hand.filter(c => handDef.requiredCards.some(req => req.type === c.type));
@@ -1875,7 +1953,6 @@ const ui = {
   sync(game) {
     if (!session) return;
     updateHUD(game);
-    session.renderer2d.render(game);
     session.renderer3d.sync(game);
   },
   log: addLogEntry,
@@ -1887,8 +1964,7 @@ const ui = {
   },
   rollDice,
   animateMove(effect, ms) {
-    if (!session) return Promise.resolve();
-    return Promise.all([session.renderer3d.animateMove(effect, ms), animateMinimap(effect, ms)]);
+    return session ? session.renderer3d.animateMove(effect, ms) : Promise.resolve();
   },
   animateTeleport(effect, ms) {
     return session ? session.renderer3d.animateTeleport(effect, ms) : Promise.resolve();
@@ -1926,11 +2002,7 @@ const ui = {
       mine.renderer3d.playEffect(event.fx, event.playerId, ms),
     ]);
 
-    if (session === mine && tileIds.length > 0) {
-      if (!mine.pick) mine.renderer2d.setPickable(tileIds);
-      await mine.renderer3d.spotlight(tileIds, tileMs, player.color);
-      if (session === mine && !mine.pick) mine.renderer2d.setPickable(null);
-    }
+    if (session === mine && tileIds.length > 0) await mine.renderer3d.spotlight(tileIds, tileMs, player.color);
     banner.classList.add('hidden');
   },
   ask: askDecision,
@@ -2134,7 +2206,6 @@ function onlineEnded(text) {
   if (session.cancelAsk) session.cancelAsk();
   if (session.pick) session.pick.finish(null);
   closeBanner();
-  setActionButtons(null);
   const content = openModal(`
     ${sheetHead('warn', text, { loss: true })}
     <div class="sheet-actions"><button class="btn btn-gold" data-act="menu">${icon('home', 21)}Revenir au menu</button></div>

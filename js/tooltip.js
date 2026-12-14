@@ -1,4 +1,4 @@
-// Infobulle de case, partagée par la vue 3D et la minimap.
+// Infobulle de case.
 
 import { TileType, TILE_TYPE_NAMES, getUpgradeCost, getBuyCost } from './engine/board.js';
 import { RULES } from './engine/config.js';

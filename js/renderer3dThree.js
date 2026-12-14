@@ -8,7 +8,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TileType } from './engine/board.js';
-import { getZonePanelIndices } from './renderer.js';
+import { getZonePanelIndices } from './zones.js';
 import { loadTileArt } from './tileArt.js';
 import { buildEnvironment } from './environment.js';
 import { buildBeam } from './teleportBeams.js';

@@ -206,64 +206,13 @@
     </footer>
   </div>
 
-  <!-- Écran de jeu -->
+  <!-- Écran de jeu : le plateau occupe tout l'écran, l'interface flotte par-dessus -->
   <div id="game-screen" class="screen">
-    <!-- Barre du haut -->
-    <div id="hud-top">
-      <!-- Sur téléphone, les commandes ci-dessous sont repliées derrière ce bouton -->
-      <button id="btn-hud-menu" class="icon-btn" aria-label="Commandes de la partie" aria-expanded="false"><span data-icon="menu" data-size="21"></span></button>
-      <div id="hud-controls">
-        <div class="controls-head">
-          <span class="controls-title">Commandes</span>
-          <button id="btn-controls-close" class="icon-btn" aria-label="Fermer les commandes"><span data-icon="close"></span></button>
-        </div>
-        <button id="btn-quit" class="hud-btn" title="Revenir au menu (la partie est sauvegardée à chaque tour)"><span data-icon="home"></span><span class="hud-label wide-only">Menu</span><span class="hud-label compact-only">Revenir au menu</span></button>
-        <button id="btn-pause" class="hud-btn" title="Mettre la partie en pause"><span data-icon="pause"></span><span class="hud-label">Pause</span></button>
-        <button id="btn-speed" class="hud-btn" title="Vitesse des animations et des tours de l'IA"><span data-icon="speed"></span><span class="hud-label">Vitesse ×1</span></button>
-        <button id="btn-autopilot" class="hud-btn" title="En ligne : l'IA joue à votre place le temps de vous absenter" hidden><span data-icon="robot"></span><span class="hud-label">Laisser jouer l'IA</span></button>
-        <button id="btn-journal" class="hud-btn" title="Télécharger le journal détaillé de la partie (déroulé du jeu et informations techniques)"><span data-icon="log"></span><span class="hud-label">Journal</span></button>
-        <button id="btn-follow" class="hud-btn active" aria-pressed="true" title="La caméra suit le joueur dont c'est le tour"><span data-icon="target"></span><span class="hud-label">Suivi caméra</span></button>
-        <button id="btn-fullscreen" class="hud-btn" title="Afficher le jeu sur tout l'écran" hidden><span data-icon="full"></span><span class="hud-label">Plein écran</span></button>
-        <div id="debug-menu">
-          <button id="debug-toggle" class="hud-btn" title="Réglages de la caméra" aria-label="Réglages de la caméra"><span data-icon="gear"></span></button>
-          <div id="debug-panel" class="hidden">
-            <div class="label">Caméra</div>
-            <label for="debug-tilt"><span>Inclinaison</span><span class="range-val"><span id="debug-tilt-val">50</span>°</span></label>
-            <input id="debug-tilt" type="range" min="5" max="85" value="50">
-            <label for="debug-pan"><span>Rotation</span><span class="range-val"><span id="debug-pan-val">0</span>°</span></label>
-            <input id="debug-pan" type="range" min="0" max="360" value="0">
-            <label class="check-row small" for="opt-scenery">
-              <input id="opt-scenery" type="checkbox" checked>
-              <span class="check-box" data-icon="check"></span>
-              <span class="check-text">Décor autour du plateau</span>
-            </label>
-          </div>
-        </div>
-      </div>
-      <!-- À qui c'est de jouer (l'argent et la fortune sont dans le panneau des joueurs) -->
-      <div id="turn-status">
-        <span class="turn-chip"><span class="turn-chip-label">Tour</span><span id="turn-number">1</span></span>
-        <span id="turn-dot"></span>
-        <span id="turn-who"></span>
-      </div>
-      <div id="gp-goal-display" title="Fortune à atteindre, en pièces"><span class="label">Objectif</span><span class="goal-num"><span id="goal-value">7 500</span></span></div>
-    </div>
-
-    <!-- Plateau -->
     <div id="board-container">
       <div id="board-3d-wrapper"></div>
 
-      <div id="players-panel">
-        <div class="panel-label">Joueurs</div>
-        <div id="players-list"></div>
-      </div>
-
-      <div id="board-minimap" title="Cliquer pour amener la caméra sur une case">
-        <span class="panel-label minimap-label">Carte du plateau</span>
-        <canvas id="board-canvas"></canvas>
-        <!-- Revenir sur le joueur après avoir déplacé la vue à la main -->
-        <button id="btn-recenter" class="hidden" aria-label="Recentrer la vue sur le joueur et reprendre le suivi"><span data-icon="target"></span>Suivre</button>
-      </div>
+      <!-- Revenir sur le joueur après avoir déplacé la vue à la main -->
+      <button id="btn-recenter" class="hidden" aria-label="Recentrer la vue sur le joueur et reprendre le suivi"><span data-icon="target"></span>Suivre</button>
 
       <!-- Choix à faire sur le plateau (direction, case de destination) : ne masque rien -->
       <div id="choice-banner" class="hidden">
@@ -293,12 +242,8 @@
 
       <div id="dice-display" class="hidden"></div>
       <div id="notif-stack"></div>
-      <!-- En ligne : connexion avec l'hôte perdue, version différente… -->
+      <!-- Connexion avec l'hôte perdue, version différente, erreur… -->
       <div id="online-status" class="hidden"></div>
-
-      <div id="message-log">
-        <div id="log-entries"></div>
-      </div>
 
       <!-- Fenêtre de décision (achat, péage, pouvoir…) -->
       <div id="modal-overlay" class="overlay hidden">
@@ -306,26 +251,77 @@
       </div>
     </div>
 
-    <!-- Barre du bas : cartes du joueur et actions -->
-    <div id="hud-bottom">
-      <div id="player-hand">
-        <div class="hand-label"><span class="label">Vos cartes</span><span id="hand-count"></span><span id="hand-hint"></span></div>
-        <div id="hand-cards"></div>
-        <!-- Bulle d'une carte touchée : les pouvoirs qu'elle permet -->
-        <div id="card-bubble" class="hidden"></div>
-      </div>
-      <div id="action-panel">
-        <div id="action-status"></div>
-        <div class="action-row">
-          <button id="btn-roll" class="action-btn roll-btn" disabled>
-            <span class="action-ico" data-icon="die" data-size="21"></span>
-            <span class="action-title" id="roll-btn-title">Lancer le dé</span>
-          </button>
+    <!-- Rangée du haut : le bouton des commandes, puis une petite fiche par joueur -->
+    <div id="hud-top">
+      <button id="btn-hud-menu" class="icon-btn" aria-label="Commandes de la partie" aria-expanded="false"><span data-icon="menu" data-size="21"></span></button>
+      <div id="players-list"></div>
+
+      <!-- Commandes de la partie : volet sous le bouton ☰ -->
+      <div id="hud-controls">
+        <div class="controls-head">
+          <span class="controls-title">Commandes</span>
+          <button id="btn-controls-close" class="icon-btn" aria-label="Fermer les commandes"><span data-icon="close"></span></button>
+        </div>
+        <div class="controls-info"><span>Tour <span id="turn-number">1</span></span><span title="Fortune à atteindre, en pièces">Objectif <span id="goal-value">7 500</span> pièces</span></div>
+        <button id="btn-quit" class="hud-btn" title="La partie est sauvegardée à chaque tour"><span data-icon="home"></span><span class="hud-label">Revenir au menu</span></button>
+        <button id="btn-pause" class="hud-btn" title="Mettre la partie en pause"><span data-icon="pause"></span><span class="hud-label">Pause</span></button>
+        <button id="btn-speed" class="hud-btn" title="Vitesse des animations et des tours de l'IA"><span data-icon="speed"></span><span class="hud-label">Vitesse</span></button>
+        <button id="btn-autopilot" class="hud-btn" title="En ligne : l'IA joue à votre place le temps de vous absenter" hidden><span data-icon="robot"></span><span class="hud-label">Laisser jouer l'IA</span></button>
+        <button id="btn-history" class="hud-btn" title="Ce qui s'est passé pendant les derniers tours"><span data-icon="log"></span><span class="hud-label">Historique</span></button>
+        <button id="btn-follow" class="hud-btn active" aria-pressed="true" title="La caméra suit le joueur dont c'est le tour"><span data-icon="target"></span><span class="hud-label">Suivi caméra</span></button>
+        <button id="btn-fullscreen" class="hud-btn" title="Afficher le jeu sur tout l'écran" hidden><span data-icon="full"></span><span class="hud-label">Plein écran</span></button>
+        <div id="camera-panel">
+          <div class="label">Caméra</div>
+          <label for="debug-tilt"><span>Inclinaison</span><span class="range-val"><span id="debug-tilt-val">50</span>°</span></label>
+          <input id="debug-tilt" type="range" min="5" max="85" value="50">
+          <label for="debug-pan"><span>Rotation</span><span class="range-val"><span id="debug-pan-val">0</span>°</span></label>
+          <input id="debug-pan" type="range" min="0" max="360" value="0">
+          <label class="check-row small" for="opt-scenery">
+            <input id="opt-scenery" type="checkbox" checked>
+            <span class="check-box" data-icon="check"></span>
+            <span class="check-text">Décor autour du plateau</span>
+          </label>
         </div>
       </div>
+
+      <!-- Fiche détaillée du joueur dont on a touché la petite fiche -->
+      <div id="player-sheet" class="hidden"></div>
+    </div>
+
+    <!-- Rangée du bas : les cartes du joueur, puis le dé ou le nom de celui qui joue -->
+    <div id="hud-bottom">
+      <!-- Main de cartes : volet ouvert par le bouton des cartes -->
+      <div id="player-hand" class="hidden">
+        <div class="hand-label">
+          <span class="label">Vos cartes</span><span id="hand-count"></span><span id="hand-hint"></span>
+          <button id="btn-hand-close" class="sheet-x" aria-label="Ranger les cartes"><span data-icon="close"></span></button>
+        </div>
+        <!-- Pouvoirs que permet la carte touchée -->
+        <div id="card-bubble" class="hidden"></div>
+        <div id="hand-cards"></div>
+      </div>
+      <button id="btn-hand" class="hand-btn" aria-expanded="false" aria-controls="player-hand">
+        <span id="hand-minis" class="minis-row"></span>
+        <span id="hand-btn-label" class="hand-btn-label"></span>
+      </button>
+      <button id="btn-roll" class="roll-btn" hidden>
+        <span data-icon="die" data-size="21"></span>
+        <span id="roll-btn-title">Lancer le dé</span>
+      </button>
+      <div id="turn-plate"><span id="turn-dot"></span><span id="turn-who"></span></div>
     </div>
 
     <div id="tile-tooltip" class="tile-tooltip hidden" role="tooltip"></div>
+
+    <!-- Historique : les dernières lignes de ce qui s'est passé -->
+    <div id="history-overlay" class="overlay centered hidden">
+      <div class="overlay-content sheet" role="dialog" aria-labelledby="history-title">
+        <div class="sheet-head"><span class="title-chip" style="--chip:var(--cc-zone-a)" data-icon="log" data-size="21"></span><h3 id="history-title">Historique</h3>
+          <button id="btn-history-close" class="icon-btn close-btn" aria-label="Fermer l'historique"><span data-icon="close"></span></button></div>
+        <div id="message-log"><div id="log-entries"></div></div>
+        <button id="btn-journal" class="menu-link" title="Déroulé complet du jeu et informations techniques, dans un fichier"><span data-icon="dl"></span>Télécharger le journal détaillé</button>
+      </div>
+    </div>
 
     <!-- Confirmation de retour au menu -->
     <div id="quit-overlay" class="overlay centered hidden">

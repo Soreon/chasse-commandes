@@ -166,7 +166,6 @@ select.input option { background: var(--cc-plaque); color: var(--cc-encre); }
   color: var(--cc-encre-puce); background: rgba(27, 21, 48, 0.18);
   white-space: nowrap;
 }
-.p-tag.turn { background: #ffd84d; box-shadow: 0 0 0 1px var(--cc-encre-puce); }
 .p-tag.you { background: transparent; box-shadow: inset 0 0 0 1px var(--cc-encre-puce); }
 .p-tag.away { background: var(--cc-alerte); }
 /* Étiquette posée sur une plaque (salon, fin de partie) */
@@ -391,59 +390,169 @@ select.input option { background: var(--cc-plaque); color: var(--cc-encre); }
 .rules-defs dt { display: flex; align-items: center; gap: var(--cc-espace-2); font-weight: 700; white-space: nowrap; }
 .rules-defs dt [data-icon] { color: var(--cc-accent); }
 
-/* === Écran de jeu === */
-#game-screen { flex-direction: column; background: var(--cc-fond); }
+/* === Écran de jeu ===
+   Le plateau occupe tout l'écran et l'interface flotte par-dessus : en haut, le bouton des
+   commandes et une petite fiche par joueur ; en bas, les cartes du joueur et le dé.
+   main.js pose sur #board-container la place que ces deux rangées prennent (--inset-*), le bas de
+   la rangée du haut (--top-row-bottom) et celui du bandeau affiché (--banner-bottom) : bandeaux,
+   notifications et total des dés se rangent dans la zone restée libre. */
+#game-screen { background: var(--cc-fond); }
+#board-container { position: absolute; inset: 0; overflow: hidden; }
+#board-3d-wrapper { position: absolute; inset: 0; overflow: hidden; background: #1a1a2e; }
 
-/* Barre du haut */
+/* Rangée du haut */
 #hud-top {
-  flex: none; position: relative; z-index: 70;
-  display: flex; align-items: center; gap: var(--cc-espace-2);
-  height: 56px; padding: 0 var(--cc-espace-4) 3px;
-  background: var(--cc-plaque); box-shadow: inset 0 -3px 0 var(--cc-ombre), 0 2px 0 var(--cc-trait);
+  position: absolute; z-index: 70;
+  top: max(8px, env(safe-area-inset-top, 0px));
+  left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px));
+  display: flex; align-items: stretch; gap: 7px;
+  pointer-events: none; /* entre les fiches et à leur droite, on touche le plateau */
 }
-#hud-controls { display: flex; align-items: center; gap: var(--cc-espace-2); }
-.controls-head { display: none; }
+#hud-top > *, #players-list > * { pointer-events: auto; }
+#hud-top > #players-list { flex: 1; min-width: 0; display: flex; align-items: stretch; gap: 7px; pointer-events: none; }
+#btn-hud-menu { width: 42px; height: auto; min-height: 42px; }
+#hud-top.menu-open #btn-hud-menu { color: var(--cc-accent); background: var(--cc-creux); box-shadow: var(--cc-relief-creux); }
+
+/* Petite fiche d'un joueur : son nom sur sa couleur, ses pièces en poche, ses états en cours, ses
+   checkpoints à droite, et la jauge de sa fortune vers l'objectif. La toucher ouvre son détail. */
+.chip {
+  --pc: #4a9eff;
+  --pc-bar: var(--pc);
+  flex: 1 1 0; min-width: 0; max-width: 168px;
+  display: flex; flex-direction: column;
+  border: 0; padding: 0; cursor: pointer; text-align: left;
+  color: var(--cc-encre); background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau);
+}
+.chip.active {
+  background: var(--cc-tour-fond);
+  box-shadow: var(--cc-relief-bordure), 0 -3px 0 var(--cc-selection), 0 3px 0 var(--cc-selection), -3px 0 0 var(--cc-selection), 3px 0 0 var(--cc-selection);
+}
+.chip.eliminated { filter: grayscale(1); opacity: 0.6; }
+.chip-head, .ps-head {
+  display: flex; align-items: center; gap: 4px;
+  color: var(--cc-encre-puce); background-color: var(--pc);
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.4), inset -2px -2px 0 rgba(0, 0, 0, 0.2);
+}
+.chip.away .chip-head, #player-sheet.away .ps-head { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(27, 21, 48, 0.14) 6px 12px); }
+.chip-head { height: 17px; padding: 0 5px; }
+.chip-name { flex: 1; min-width: 0; font: 700 11px/17px var(--cc-police-texte); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-head .p-tag { height: 12px; padding: 0 3px; font-size: 10px; }
+/* Pièces gagnées ou perdues à l'instant */
+.chip-gain { flex: none; padding: 1px 3px; font: 700 12px/1 var(--cc-police-pixel); white-space: nowrap; background: var(--cc-plaque); }
+.chip-gain.up { color: var(--cc-succes); }
+.chip-gain.down { color: var(--cc-erreur); }
+.chip-body { flex: 1; display: flex; align-items: center; gap: 4px; min-height: 28px; padding: 3px 5px; }
+/* Pièces en poche : des chiffres plus petits à partir de 10 000, pour que la fiche garde sa largeur */
+.chip-cash { flex: none; font: 700 22px/1 var(--cc-police-pixel); white-space: nowrap; }
+.chip-cash.long { font-size: 18px; }
+.chip-cash.huge { font-size: 15px; }
+.chip-out { display: flex; align-items: center; gap: 5px; font: 700 12px/1 var(--cc-police-texte); color: var(--cc-erreur); }
+/* États en cours : l'icône seule (une en 14 px, plusieurs en 7 px par colonnes de deux). Faute de
+   place, une colonne passe à la ligne et disparaît en entier : la fiche détaillée les dit tous. */
+.chip-fx { flex: 0 1 var(--w, 14px); min-width: 7px; margin-left: auto; height: 16px; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: flex-end; gap: 2px; overflow: hidden; }
+.fx-col { flex: none; height: 16px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.fx-col > span { display: flex; color: var(--fx, var(--cc-encre-pale)); }
+.fx-shield { --fx: var(--cc-effet-bouclier); }
+.fx-stun { --fx: var(--cc-effet-etourdi); }
+.fx-boost { --fx: var(--cc-effet-booster); }
+.fx-confuse { --fx: var(--cc-effet-confusion); }
+.fx-toll { --fx: var(--cc-effet-double-peage); }
+.fx-good { --fx: var(--cc-succes); }
+.fx-bad { --fx: var(--cc-erreur); }
+.fx-cube { --fx: var(--cc-or-icone); }
+/* Checkpoints : quatre carrés, allumés une fois activés */
+.chip-cps { flex: none; margin-left: auto; display: grid; grid-template-columns: repeat(2, 9px); gap: 2px; }
+.chip-fx + .chip-cps { margin-left: 0; }
+.p-cp { display: block; width: 9px; height: 9px; flex: none; background: var(--cc-creux); box-shadow: inset 1px 1px 0 var(--cc-ombre), inset 0 0 0 1px var(--cp-dk); }
+.p-cp.active { background: var(--cp); box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.45), inset -2px -2px 0 var(--cp-dk); }
+.p-cp.red { --cp: var(--cc-checkpoint-rouge); --cp-dk: var(--cc-checkpoint-rouge-ombre); }
+.p-cp.blue { --cp: var(--cc-checkpoint-bleu); --cp-dk: var(--cc-checkpoint-bleu-ombre); }
+.p-cp.yellow { --cp: var(--cc-checkpoint-jaune); --cp-dk: var(--cc-checkpoint-jaune-ombre); }
+.p-cp.green { --cp: var(--cc-checkpoint-vert); --cp-dk: var(--cc-checkpoint-vert-ombre); }
+.chip-bar { display: block; height: 5px; background: var(--cc-piste); }
+.chip-bar i { display: block; height: 100%; background: var(--pc-bar); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4); }
+/* Téléphone étroit : pas la place d'une icône d'état en 14 px à côté de 4 chiffres */
+@media (max-width: 380px) {
+  .chip-cash { font-size: 20px; }
+  .chip-fx svg { width: 7px; height: 7px; }
+}
+/* Téléphone très étroit */
+@media (max-width: 350px) {
+  #hud-top, #hud-top > #players-list { gap: 5px; }
+  #btn-hud-menu { width: 38px; }
+  .chip-cash { font-size: 16px; }
+  .chip-cash.long { font-size: 15px; }
+  .chip-cash.huge { font-size: 12px; }
+}
+
+/* Volets de la rangée du haut : fiche détaillée d'un joueur, commandes de la partie */
+#player-sheet, #hud-controls {
+  position: absolute; top: calc(100% + 10px); left: 0; z-index: 5;
+  max-height: calc(100dvh - 80px); overflow-y: auto;
+  flex-direction: column;
+  background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau);
+  animation: dropIn var(--cc-duree) var(--cc-courbe);
+}
+@keyframes dropIn { from { opacity: 0; transform: translateY(-10px); } }
+@media (prefers-reduced-motion: reduce) { #player-sheet, #hud-controls, #player-hand { animation: none; } }
+/* Bouton de fermeture sans relief, dans l'en-tête d'un volet */
+.sheet-x { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; cursor: pointer; color: inherit; background: none; }
+
+/* Fiche détaillée d'un joueur : ce que sa petite fiche résume, en toutes lettres */
+#player-sheet {
+  --pc: #4a9eff;
+  --pc-bar: var(--pc);
+  display: flex; gap: 10px; width: min(340px, 100%); padding: 0 10px 10px;
+}
+#player-sheet.hidden { display: none; }
+#player-sheet > * { flex: none; }
+.ps-head { gap: 6px; height: 30px; margin: 0 -10px; padding: 0 0 0 10px; }
+.ps-name { flex: 1; min-width: 0; font: 700 15px/1 var(--cc-police-texte); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-rows { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px; font: 600 14px/1.2 var(--cc-police-texte); color: var(--cc-encre-douce); }
+.ps-rows small { margin-left: 4px; font: var(--cc-texte-petit); color: var(--cc-encre-pale); }
+.ps-rows .v { font: 700 18px/1 var(--cc-police-pixel); color: var(--cc-encre); text-align: right; white-space: nowrap; }
+.ps-gauge { grid-column: 1 / -1; height: 10px; background: var(--cc-piste); box-shadow: var(--cc-relief-creux-interieur); }
+.ps-gauge i { display: block; height: 100%; background: var(--pc-bar); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 0 rgba(0, 0, 0, 0.25); }
+.ps-cps { display: flex; gap: 4px; justify-self: end; }
+.ps-cps .p-cp { width: 12px; height: 12px; }
+.ps-fx { display: flex; align-items: center; gap: 8px; font: 500 13px/1.25 var(--cc-police-texte); color: var(--cc-encre-douce); }
+.ps-fx svg.ic { color: var(--fx, var(--cc-encre-pale)); }
+.ps-fx .num { margin-left: auto; font: 700 14px/1 var(--cc-police-pixel); color: var(--cc-encre); white-space: nowrap; }
+.p-actions { display: flex; gap: 6px; }
+.p-actions button { flex: 1; }
+
+/* Commandes de la partie : volet sous le bouton ☰ */
+#hud-controls {
+  display: none; z-index: 6;
+  width: min(340px, 100%);
+  align-items: stretch; gap: var(--cc-espace-2);
+  padding: var(--cc-espace-3) var(--cc-espace-4) var(--cc-espace-4);
+}
+#hud-top.menu-open #hud-controls { display: flex; }
+#hud-controls > * { flex: none; }
+.controls-head { display: flex; align-items: center; justify-content: space-between; }
+.controls-title { font: var(--cc-texte-titre-fenetre); }
+.controls-info { display: flex; justify-content: space-between; gap: var(--cc-espace-3); padding: 0 2px 2px; font: 700 16px/1 var(--cc-police-pixel); color: var(--cc-encre-douce); }
 .hud-btn {
-  display: inline-flex; align-items: center; gap: 7px;
-  height: 38px; padding: 0 var(--cc-espace-3);
-  border: 0; cursor: pointer; white-space: nowrap;
-  font: 600 13px/1 var(--cc-police-texte);
+  display: flex; align-items: center; gap: var(--cc-espace-3);
+  height: var(--cc-champ-hauteur); padding: 0 var(--cc-espace-3);
+  border: 0; cursor: pointer; white-space: nowrap; text-align: left;
+  font: 600 16px/1 var(--cc-police-texte);
   color: var(--cc-encre); background: var(--cc-plaque-haute); box-shadow: var(--cc-relief-biseau);
 }
+.hud-btn svg.ic { color: var(--cc-encre-pale); }
 .hud-btn:hover { filter: brightness(1.08); }
 .hud-btn:active, .hud-btn.active { color: var(--cc-accent); background: var(--cc-creux); box-shadow: var(--cc-relief-creux); }
+.hud-btn.active svg.ic { color: var(--cc-accent); }
 .hud-btn .hud-chip { margin-left: auto; padding: 2px 5px; font: 700 12px/1 var(--cc-police-pixel); color: var(--cc-encre-piste); background: var(--cc-piste); }
-#btn-hud-menu { display: none; }
 
-#turn-status {
-  flex: 1; min-width: 0;
-  display: flex; align-items: center; justify-content: center; gap: var(--cc-espace-3);
-}
-.turn-chip {
-  display: inline-flex; align-items: baseline; gap: 5px; flex: none;
-  padding: 3px 10px; line-height: 1;
-  font-family: var(--cc-police-pixel); color: var(--cc-encre-piste);
-  background: var(--cc-piste); box-shadow: var(--cc-relief-creux-interieur);
-}
-.turn-chip-label { font-size: 12px; font-weight: 600; }
-#turn-number { font-size: 24px; font-weight: 700; }
-#turn-dot { width: 12px; height: 12px; flex: none; box-shadow: 0 0 0 2px var(--cc-trait), inset 2px 2px 0 rgba(255, 255, 255, 0.45); }
-#turn-who { font: 700 18px/1.1 var(--cc-police-texte); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#turn-status.my-turn #turn-who { color: var(--cc-accent); }
-#gp-goal-display { display: flex; align-items: baseline; gap: var(--cc-espace-2); line-height: 1; white-space: nowrap; }
-#gp-goal-display .goal-num { font: 700 22px/1 var(--cc-police-pixel); }
-
-/* Réglages de la caméra : volet sous le bouton ⚙ */
-#debug-menu { position: relative; }
-#debug-toggle { width: 38px; padding: 0; justify-content: center; }
-#debug-panel {
-  position: absolute; right: 0; top: calc(100% + 10px); z-index: 500;
-  width: 260px; padding: var(--cc-espace-3) var(--cc-espace-4) var(--cc-espace-4);
+/* Réglages de la caméra, à la suite des commandes */
+#camera-panel {
   display: flex; flex-direction: column; gap: var(--cc-espace-2);
-  background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau);
+  margin-top: var(--cc-espace-2); padding-top: var(--cc-espace-3);
+  box-shadow: 0 -2px 0 var(--cc-ombre);
 }
-#debug-panel.hidden { display: none; }
-#debug-panel > label:not(.check-row) { display: flex; justify-content: space-between; font: 600 14px/1.2 var(--cc-police-texte); margin-top: var(--cc-espace-1); }
+#camera-panel > label:not(.check-row) { display: flex; justify-content: space-between; font: 600 14px/1.2 var(--cc-police-texte); margin-top: var(--cc-espace-1); }
 .range-val { font: 700 14px/1 var(--cc-police-pixel); color: var(--cc-accent); }
 /* Curseur : piste en creux, remplie en or jusqu'au pouce carré */
 input[type="range"] {
@@ -463,118 +572,21 @@ input[type="range"]::-webkit-slider-thumb {
 }
 input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; border-radius: 0; background: var(--cc-plaque-haute); box-shadow: var(--cc-relief-biseau); }
 
-/* Plateau */
-#board-container { flex: 1; position: relative; overflow: hidden; }
-#board-3d-wrapper { position: absolute; inset: 0; overflow: hidden; background: #1a1a2e; }
-
-/* Colonne de droite (ordinateur) : joueurs, puis carte du plateau */
-#players-panel {
-  --panel-w: 352px;
-  position: absolute; top: 0; right: 0; bottom: 0; z-index: 10;
-  width: var(--panel-w);
-  display: flex; flex-direction: column;
-  padding: var(--cc-espace-3) var(--cc-espace-3) 196px 14px;
-  background: var(--cc-plaque); box-shadow: -2px 0 0 var(--cc-trait), inset 3px 0 0 var(--cc-lumiere);
-}
-.panel-label { font: 600 12px/1 var(--cc-police-pixel); letter-spacing: var(--cc-etiquette-espacement); text-transform: uppercase; color: var(--cc-encre-pale); }
-#players-list {
-  flex: 1 1 auto; min-height: 0; overflow-y: auto;
-  display: flex; flex-direction: column; gap: 10px;
-  margin-top: var(--cc-espace-2); padding: 5px;
-}
-
-/* Fiche d'un joueur */
-.player-info-card {
-  --pc: #4a9eff;
-  --pc-bar: var(--pc);
-  flex: none;
-  background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau);
-}
-.player-info-card.active {
-  background: var(--cc-tour-fond);
-  box-shadow: var(--cc-relief-bordure), 0 -4px 0 var(--cc-selection), 0 4px 0 var(--cc-selection), -4px 0 0 var(--cc-selection), 4px 0 0 var(--cc-selection),
-    inset 2px 2px 0 var(--cc-lumiere), inset -2px -2px 0 var(--cc-ombre);
-}
-.player-info-card.eliminated { filter: grayscale(1); opacity: 0.6; }
-.player-info-card.away .p-head { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(27, 21, 48, 0.14) 6px 12px); }
-.p-head {
-  display: flex; align-items: center; gap: 6px;
-  height: 26px; padding: 0 var(--cc-espace-2);
-  color: var(--cc-encre-puce); background: var(--pc);
-  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.45), inset -2px -2px 0 rgba(0, 0, 0, 0.2);
-}
-.p-name { flex: 1; min-width: 0; font: 700 15px/1 var(--cc-police-texte); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.p-tags { display: flex; gap: 4px; flex: none; }
-.p-body { padding: var(--cc-espace-2) 10px 9px; }
-.p-out { display: flex; align-items: center; gap: 6px; font: 700 14px/1.2 var(--cc-police-texte); color: var(--cc-erreur); }
-.p-top { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--cc-espace-2); line-height: 1; }
-.p-money { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
-.p-gp { font: 700 30px/1 var(--cc-police-pixel); }
-.p-unit { font: 500 12px/1 var(--cc-police-texte); color: var(--cc-encre-pale); }
-.p-fortune { text-align: right; }
-.p-fortune-num { display: block; margin-top: 3px; font: 600 15px/1 var(--cc-police-pixel); color: var(--cc-encre-douce); white-space: nowrap; }
-.p-gain { font: 700 15px/1 var(--cc-police-pixel); }
-.p-gain.up { color: var(--cc-succes); }
-.p-gain.down { color: var(--cc-erreur); }
-.p-progress { height: 10px; margin-top: 7px; background: var(--cc-piste); box-shadow: var(--cc-relief-creux-interieur); }
-.p-progress div { height: 100%; background: var(--pc-bar); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 0 rgba(0, 0, 0, 0.25); }
-.p-stats { display: flex; align-items: center; gap: 6px; margin-top: 9px; font: 600 13px/1 var(--cc-police-texte); color: var(--cc-encre-douce); }
-.p-stat { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.p-stat + .p-stat { margin-left: 6px; }
-.p-stat [data-icon] { color: var(--cc-encre-pale); }
-.p-cp-wrap { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
-.p-checkpoints { display: flex; gap: 3px; }
-.p-cp { width: 10px; height: 10px; flex: none; background: var(--cc-creux); box-shadow: inset 1px 1px 0 var(--cc-ombre), inset 0 0 0 1px var(--cp-dk); }
-.p-cp.active { background: var(--cp); box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.45), inset -2px -2px 0 var(--cp-dk); }
-.p-cp.red { --cp: var(--cc-checkpoint-rouge); --cp-dk: var(--cc-checkpoint-rouge-ombre); }
-.p-cp.blue { --cp: var(--cc-checkpoint-bleu); --cp-dk: var(--cc-checkpoint-bleu-ombre); }
-.p-cp.yellow { --cp: var(--cc-checkpoint-jaune); --cp-dk: var(--cc-checkpoint-jaune-ombre); }
-.p-cp.green { --cp: var(--cc-checkpoint-vert); --cp-dk: var(--cc-checkpoint-vert-ombre); }
-.p-status { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-.p-status:empty { display: none; }
-.p-chip {
-  display: inline-flex; align-items: center; gap: 5px;
-  height: 22px; padding: 0 7px;
-  font: 600 12px/1 var(--cc-police-texte); white-space: nowrap;
-  background: var(--cc-creux); box-shadow: var(--cc-relief-creux-interieur);
-}
-.p-chip [data-icon] { color: var(--fx, var(--cc-encre-pale)); }
-.p-chip .num { font: 600 11px/1 var(--cc-police-pixel); }
-.p-chip.shield { --fx: var(--cc-effet-bouclier); }
-.p-chip.stun { --fx: var(--cc-effet-etourdi); }
-.p-chip.boost { --fx: var(--cc-effet-booster); }
-.p-chip.confuse { --fx: var(--cc-effet-confusion); }
-.p-chip.toll { --fx: var(--cc-effet-double-peage); }
-.p-chip.good { --fx: var(--cc-succes); }
-.p-chip.bad { --fx: var(--cc-erreur); }
-.p-chip.cube { --fx: var(--cc-or-icone); }
-.p-actions { display: flex; gap: 6px; padding: 0 10px 10px; }
-.p-actions button { flex: 1; }
-.wide-only { display: inline; }
-.compact-only { display: none; }
-
-/* Carte du plateau (minimap) */
-#board-minimap {
-  position: absolute; right: 14px; bottom: 14px; z-index: 12;
-  width: calc(352px - 28px); height: 150px;
-  background: var(--cc-piste); box-shadow: var(--cc-relief-bordure), inset 2px 2px 0 rgba(0, 0, 0, 0.25);
-  cursor: pointer;
-}
-#board-minimap canvas { width: 100%; height: 100%; display: block; }
-.minimap-label { position: absolute; left: 0; bottom: calc(100% + 9px); pointer-events: none; }
+/* « Suivre » : au-dessus de la rangée du bas, quand on a déplacé la vue à la main */
 #btn-recenter {
-  position: absolute; right: 8px; bottom: 8px;
-  display: inline-flex; align-items: center; gap: 5px;
-  height: 30px; padding: 0 9px; border: 0; cursor: pointer;
-  font: 700 12px/1 var(--cc-police-texte);
+  position: absolute; z-index: 12;
+  right: max(8px, env(safe-area-inset-right, 0px)); bottom: calc(var(--inset-bottom, 0px) + 10px);
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 40px; padding: 0 12px; border: 0; cursor: pointer;
+  font: 700 13px/1 var(--cc-police-texte);
   color: var(--cc-encre); background: var(--cc-plaque-haute); box-shadow: var(--cc-relief-biseau);
 }
 #btn-recenter.hidden { display: none; }
 
-/* Bandeaux posés en haut du plateau : choix (direction, case) et annonces */
+/* Bandeaux posés sous la rangée du haut : choix (direction, case) et annonces */
 #choice-banner, #announce-banner {
   position: absolute; z-index: 58;
-  top: calc(var(--inset-top, 0px) + 10px);
+  top: calc(var(--top-row-bottom, 0px) + 10px);
   left: calc((100% + var(--inset-left, 0px) - var(--inset-right, 0px)) / 2);
   transform: translateX(-50%);
   width: min(560px, calc(100% - var(--inset-left, 0px) - var(--inset-right, 0px) - 20px));
@@ -656,13 +668,13 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
 }
 .dice-sum b { color: var(--cc-accent); }
 
-/* Notifications brèves : en haut à droite du plateau libre */
+/* Notifications brèves : en haut à droite, sous la rangée du haut et sous le bandeau affiché */
 #notif-stack {
   position: absolute; z-index: 55; pointer-events: none;
-  top: calc(var(--inset-top, 0px) + 16px);
-  right: calc(var(--inset-right, 0px) + 16px);
-  display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
-  max-width: calc(100% - var(--inset-left, 0px) - var(--inset-right, 0px) - 32px);
+  top: calc(max(var(--top-row-bottom, 0px), var(--banner-bottom, 0px)) + 10px);
+  right: calc(var(--inset-right, 0px) + max(10px, env(safe-area-inset-right, 0px)));
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  max-width: calc(100% - var(--inset-left, 0px) - var(--inset-right, 0px) - 20px);
 }
 .notif-toast {
   display: flex; align-items: center; gap: var(--cc-espace-2);
@@ -691,38 +703,96 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
 }
 #online-status.hidden { display: none; }
 
-/* Journal : quelques lignes en bas à gauche */
+/* Historique (☰) : ce que le jeu a noté pendant les derniers tours */
 #message-log {
-  position: absolute; left: 16px; bottom: 16px; z-index: 15;
-  width: 400px; max-width: calc(100% - var(--inset-right, 0px) - 32px); max-height: 108px;
-  overflow-y: auto;
+  flex: 1 1 auto; min-height: 120px; max-height: min(56vh, 420px); overflow-y: auto;
   padding: var(--cc-espace-2) 10px;
-  background: color-mix(in srgb, var(--cc-plaque) 95%, transparent); box-shadow: var(--cc-relief-biseau);
+  background: var(--cc-creux); box-shadow: var(--cc-relief-creux);
 }
-#message-log:has(#log-entries:empty) { display: none; }
-#log-entries { display: flex; flex-direction: column; justify-content: flex-end; min-height: 100%; }
-.log-entry { font: 500 13px/17px var(--cc-police-texte); color: var(--cc-encre-pale); animation: fadeIn var(--cc-duree); }
+#log-entries { display: flex; flex-direction: column; }
+#log-entries:empty::before { content: 'Rien à raconter pour l\'instant.'; font: var(--cc-texte-petit); color: var(--cc-encre-pale); }
+.log-entry { font: 500 13px/18px var(--cc-police-texte); color: var(--cc-encre-douce); }
 .log-entry.important { color: var(--cc-encre); }
 .log-entry.negative { color: var(--cc-erreur); }
-.log-entry.turn { margin-top: 5px; font: 700 13px/1 var(--cc-police-pixel); color: var(--cc-accent); }
+.log-entry.turn { margin-top: 8px; font: 700 14px/1.2 var(--cc-police-pixel); color: var(--cc-accent); }
+.log-entry.turn:first-child { margin-top: 0; }
+#history-overlay .menu-link { align-self: center; margin-top: 0; }
 @keyframes fadeIn { from { opacity: 0; } }
 
-/* Barre du bas : les cartes en main, puis les actions du tour */
+/* Rangée du bas : le bouton des cartes, puis le dé quand c'est à nous de le lancer, sinon le nom
+   de celui qui joue. Elle garde la même hauteur dans les deux cas : la vue ne bouge pas. */
 #hud-bottom {
-  flex: none; position: relative; z-index: 10;
-  display: flex; align-items: flex-end; gap: var(--cc-espace-5);
-  padding: 14px var(--cc-espace-5) calc(14px + env(safe-area-inset-bottom, 0px));
-  background: var(--cc-plaque); box-shadow: 0 -2px 0 var(--cc-trait), inset 0 3px 0 var(--cc-lumiere);
+  position: absolute; z-index: 10;
+  left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px));
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  max-width: 460px; margin-inline: auto;
+  display: flex; align-items: flex-end; gap: var(--cc-espace-2);
+  min-height: 52px;
+  pointer-events: none;
 }
-#player-hand { min-width: 0; }
-.hand-label { display: flex; align-items: baseline; gap: var(--cc-espace-2); line-height: 1; }
-#hand-count { font: 700 15px/1 var(--cc-police-pixel); }
-#hand-count:empty { display: none; }
-#hand-hint { margin-left: auto; font: 600 13px/1 var(--cc-police-texte); color: var(--cc-accent); white-space: nowrap; }
+#hud-bottom > * { pointer-events: auto; }
+/* Le volet de la main passe devant les bandeaux */
+#hud-bottom:has(#player-hand:not(.hidden)) { z-index: 62; }
+
+/* Bouton des cartes : la main en miniature */
+.hand-btn {
+  flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  min-width: 58px; height: 40px; padding: 0 10px;
+  border: 0; cursor: pointer;
+  color: var(--cc-encre); background: var(--cc-plaque-haute); box-shadow: var(--cc-relief-biseau);
+}
+#hud-bottom.my-roll .hand-btn { height: 52px; }
+.hand-btn:hover:not(:disabled) { filter: brightness(1.06); }
+.hand-btn:active:not(:disabled), .hand-btn[aria-expanded="true"] { background: var(--cc-creux); box-shadow: var(--cc-relief-creux); }
+.hand-btn:disabled { cursor: default; background: var(--cc-creux); box-shadow: var(--cc-relief-creux); }
+.hand-btn-label { font: 700 11px/1 var(--cc-police-pixel); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cc-encre-douce); white-space: nowrap; }
+.hand-btn-label:empty, .minis-row:empty { display: none; }
+.minis-row { display: flex; gap: 3px; }
+.mini { width: 21px; height: 25px; display: flex; flex-direction: column; background: var(--cc-carte); box-shadow: 0 0 0 1px var(--cc-trait); }
+.mini::before { content: ''; height: 6px; background: var(--type); }
+.mini span { flex: 1; display: flex; align-items: center; justify-content: center; font: 700 16px/1 var(--cc-police-pixel); color: var(--cc-accent); }
+.mini span svg.ic { color: var(--cc-valeur-absente); }
+
+.roll-btn {
+  flex: 1; min-width: 0; height: 52px;
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  border: 0; cursor: pointer; white-space: nowrap;
+  font: 700 19px/1 var(--cc-police-texte);
+  color: var(--cc-or-encre); background: var(--cc-or); box-shadow: var(--cc-relief-or);
+}
+.roll-btn:hover { filter: brightness(1.06); }
+.roll-btn:active { background: #f5c02e; box-shadow: var(--cc-relief-bordure), inset 2px 3px 0 var(--cc-or-fonce); padding-top: 2px; }
+
+/* Qui joue, quand ce n'est pas à nous de lancer le dé */
+#turn-plate {
+  flex: 1; min-width: 0; height: 40px;
+  display: flex; align-items: center; justify-content: center; gap: var(--cc-espace-2); padding: 0 12px;
+  font: 700 15px/1 var(--cc-police-texte);
+  background: color-mix(in srgb, var(--cc-plaque) 88%, transparent); box-shadow: var(--cc-relief-biseau);
+}
+#turn-plate.mine { color: var(--cc-accent); }
+#turn-dot { width: 10px; height: 10px; flex: none; box-shadow: 0 0 0 2px var(--cc-trait), inset 2px 2px 0 rgba(255, 255, 255, 0.45); }
+#turn-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Main de cartes : volet au-dessus de la rangée du bas, ouvert par le bouton des cartes */
+#player-hand {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 8px);
+  max-height: calc(100dvh - 150px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: var(--cc-espace-2); padding: 10px;
+  background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau);
+  animation: handIn var(--cc-duree) var(--cc-courbe);
+}
+@keyframes handIn { from { opacity: 0; transform: translateY(10px); } }
+#player-hand.hidden { display: none; }
+#player-hand > * { flex: none; }
+.hand-label { display: flex; align-items: center; gap: var(--cc-espace-2); min-height: 20px; line-height: 1; }
+#hand-count { font: 700 16px/1 var(--cc-police-pixel); }
+#hand-hint { margin-left: auto; font: 600 12px/1 var(--cc-police-texte); color: var(--cc-accent); white-space: nowrap; }
 #hand-hint:empty { display: none; }
-/* 12 px au-dessus des cartes : la carte ouverte se soulève sans être rognée par le défilement */
-#hand-cards { display: flex; gap: 14px; padding: 12px 2px 2px; overflow-x: auto; }
-.hand-note { display: flex; align-items: center; min-height: 118px; font: var(--cc-texte-courant); color: var(--cc-encre-pale); }
+.hand-label .sheet-x { margin: -6px -6px -6px 0; color: var(--cc-encre-pale); }
+#hand-hint:empty + .sheet-x { margin-left: auto; }
+/* 8 px au-dessus des cartes : la carte touchée se soulève sans toucher les pouvoirs listés */
+#hand-cards { display: flex; gap: 9px; padding-top: 8px; }
 
 /* Carte : bandeau de la famille, valeur en grand */
 .card {
@@ -732,10 +802,10 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
   display: flex; flex-direction: column;
   background: var(--cc-carte); box-shadow: var(--cc-relief-biseau);
 }
-.card.type-bolt { --type: var(--cc-type-foudre); }
-.card.type-dash { --type: var(--cc-type-elan); }
-.card.type-shield { --type: var(--cc-type-bouclier); }
-.card.type-joker { --type: var(--cc-type-joker); }
+.type-bolt { --type: var(--cc-type-foudre); }
+.type-dash { --type: var(--cc-type-elan); }
+.type-shield { --type: var(--cc-type-bouclier); }
+.type-joker { --type: var(--cc-type-joker); }
 .card-head {
   flex: none; height: 22px;
   display: flex; align-items: center; gap: 5px; padding: 0 6px;
@@ -765,34 +835,28 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
 }
 .card-row .card { cursor: pointer; }
 
-/* Cartes de la main : on les touche pour ouvrir leurs pouvoirs. Leur pied est un bouton au nom du
-   pouvoir que la carte joue seule, éteint tant qu'on ne peut rien jouer. */
-#hand-cards .card { cursor: pointer; transition: transform var(--cc-duree) var(--cc-courbe); }
+/* Cartes de la main : petites, elles se partagent la largeur du volet. On les touche pour lister
+   leurs pouvoirs ; leur pied porte le nom du pouvoir que la carte joue seule, éteint tant qu'on
+   ne peut rien jouer. */
+#hand-cards .card { flex: 1 1 0; min-width: 0; width: auto; max-width: 104px; height: 92px; cursor: pointer; transition: transform var(--cc-duree) var(--cc-courbe); }
 #hand-cards .card:focus-visible { outline: 2px solid var(--cc-accent); outline-offset: 2px; }
-#hand-cards .card.open { background: var(--cc-selection-fond); box-shadow: var(--cc-relief-choisi); transform: translateY(-8px); z-index: 1; }
-.card-foot.power {
-  align-items: center; height: 24px; padding: 0 4px; overflow: hidden;
-  font: 700 12px/1 var(--cc-police-texte); color: var(--cc-encre-puce);
+#hand-cards .card.open { background: var(--cc-selection-fond); box-shadow: var(--cc-relief-choisi); transform: translateY(-6px); z-index: 1; }
+#hand-cards .card-head { height: 17px; gap: 3px; padding: 0 4px; }
+#hand-cards .card-head svg.ic { width: 7px; height: 7px; }
+#hand-cards .card-type { font-size: 10px; }
+#hand-cards .card-value { font-size: 32px; }
+#hand-cards .card-value.none svg.ic { width: 21px; height: 21px; }
+#hand-cards .card-foot.power {
+  display: flex; align-items: center; height: 20px; padding: 0 2px; overflow: hidden;
+  font: 700 10px/1 var(--cc-police-texte); color: var(--cc-encre-puce);
   background: var(--type); box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.4), inset -2px -2px 0 rgba(0, 0, 0, 0.2);
 }
 #hand-cards.waiting .card-foot.power { color: var(--cc-encre-pale); background: var(--cc-creux); box-shadow: inset 0 2px 0 var(--cc-ombre); }
 
-/* Bulle d'une carte de la main : les pouvoirs qu'elle permet, au-dessus de la barre */
-#card-bubble {
-  position: absolute; left: 8px; bottom: calc(100% + 8px); z-index: 20;
-  width: 400px; max-height: min(70vh, 480px); overflow-y: auto;
-  display: flex; flex-direction: column; gap: 7px; padding: 10px;
-  background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau);
-}
+/* Pouvoirs que permet la carte touchée, listés au-dessus des cartes */
+#card-bubble { display: flex; flex-direction: column; gap: 7px; }
 #card-bubble.hidden { display: none; }
 #card-bubble > * { flex: none; }
-/* Bulle ouverte : la barre passe devant le journal et la mini-carte, qu'elle recouvre */
-#hud-bottom:has(#card-bubble:not(.hidden)) { z-index: 50; }
-.bubble-head { display: flex; align-items: center; gap: 8px; font: var(--cc-texte-titre-bandeau); }
-.bubble-head .type-chip { width: 22px; height: 22px; }
-.bubble-head .type-chip svg.ic { width: 14px; height: 14px; }
-.bubble-title { flex: 1; min-width: 0; }
-.bubble-close { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: -4px -4px -4px 0; border: 0; cursor: pointer; color: var(--cc-encre-pale); background: none; }
 .bubble-wait { font: var(--cc-texte-petit); color: var(--cc-accent); }
 .bubble-opt {
   display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 5px 10px;
@@ -810,28 +874,6 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
 .bubble-keep { font: 500 12px/1.3 var(--cc-police-texte); color: var(--cc-encre-pale); }
 .card-row.static .card { cursor: default; pointer-events: none; }
 
-/* Actions du tour */
-#action-panel { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
-#action-status { font: 700 13px/1 var(--cc-police-pixel); text-transform: uppercase; color: var(--cc-encre-pale); }
-#action-panel.my-turn #action-status { color: var(--cc-accent); }
-.action-row { display: flex; gap: var(--cc-espace-4); }
-.action-btn {
-  display: flex; align-items: center; justify-content: center;
-  height: 66px; padding: 0 var(--cc-espace-4);
-  border: 0; cursor: pointer; white-space: nowrap;
-  transition: opacity var(--cc-duree);
-}
-.action-title { display: flex; align-items: center; gap: var(--cc-espace-2); }
-.roll-btn {
-  width: 290px; gap: var(--cc-espace-3);
-  font: 700 22px/1 var(--cc-police-texte);
-  color: var(--cc-or-encre); background: var(--cc-or); box-shadow: var(--cc-relief-or);
-}
-.roll-btn .action-ico svg { width: 28px; height: 28px; }
-.roll-btn:active:not(:disabled) { background: #f5c02e; box-shadow: var(--cc-relief-bordure), inset 2px 3px 0 var(--cc-or-fonce); padding-top: 2px; }
-.action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.action-btn:hover:not(:disabled) { filter: brightness(1.06); }
-
 /* === Fenêtres de décision : une feuille qui monte du bas === */
 .overlay {
   position: absolute; inset: 0; z-index: 100;
@@ -841,10 +883,6 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
 }
 .overlay.centered { position: fixed; z-index: 400; align-items: center; padding: var(--cc-espace-4); }
 .overlay.hidden { display: none; }
-/* Sur ordinateur, la fenêtre se centre sous le plateau libre, à gauche de la colonne des joueurs */
-@media (min-width: 721px) and (min-height: 501px) {
-  #modal-overlay { left: var(--inset-left, 0px); right: var(--inset-right, 0px); }
-}
 .overlay-content {
   width: min(100%, 520px); max-height: 100%; overflow-y: auto;
   padding: var(--cc-espace-4) var(--cc-espace-4) calc(var(--cc-espace-4) + env(safe-area-inset-bottom, 0px));
@@ -943,7 +981,6 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
 .list-side { flex: none; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .list-side .num { font: 700 18px/1 var(--cc-police-pixel); }
 .list-swatch { width: 16px; height: 16px; flex: none; background: var(--pc); box-shadow: var(--cc-relief-puce); }
-.hand-note { color: var(--cc-encre-pale); }
 .sale-gauge { height: 12px; background: var(--cc-piste); box-shadow: var(--cc-relief-creux-interieur); }
 .sale-gauge div { height: 100%; background: var(--cc-succes); }
 .msg-gain { display: flex; align-items: center; justify-content: center; gap: var(--cc-espace-2); padding: var(--cc-espace-3); font: var(--cc-texte-nombre-m); background: var(--cc-carte); box-shadow: var(--cc-relief-biseau); }
@@ -1125,128 +1162,31 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
 .builder-cell.specialPanel, .builder-preview.specialPanel { background-image: url('../images/specialPanel.png'); }
 .builder-cell.startPanel, .builder-preview.startPanel { background-image: url('../images/startPanel.png'); }
 
-@media (max-width: 1180px) and (min-width: 721px) and (min-height: 501px) {
-  #players-panel { --panel-w: 300px; }
-  #board-minimap { width: calc(300px - 28px); }
-  .roll-btn { width: 230px; }
-  .card { width: 92px; height: 108px; }
-  #hand-cards { gap: 10px; }
-  #hud-controls .hud-label { display: none; }
-  #hud-controls .hud-btn { width: 38px; padding: 0; justify-content: center; }
-}
-@media (max-height: 820px) and (min-width: 721px) and (min-height: 501px) {
-  .card { height: 96px; }
-  .card-value { font-size: 36px; }
-  .action-btn { height: 56px; }
-  .hand-note { min-height: 96px; }
-  #hud-bottom { padding-top: 10px; padding-bottom: 10px; }
-  #hand-cards { padding-top: 10px; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .menu-bg span { animation: none; }
 }
 
 /* ==========================================================================================
    Téléphone
-   Deux mises en page, choisies par la taille de la fenêtre :
-     - écran étroit et haut (portrait) : barres en haut et en bas, le plateau entre les deux ;
-     - écran bas (paysage) : le plateau occupe tout l'écran, l'interface flotte par-dessus.
-   Les règles communes aux deux viennent d'abord.
-   Les variables --inset-* (posées par main.js sur #board-container) donnent la place prise sur
-   chaque bord par l'interface : les bandeaux se centrent dans la zone restée libre.
+   L'écran de jeu a la même disposition partout (voir « Écran de jeu ») : ici, ce qui rapetisse
+   sur un écran étroit ou bas, puis ce qui change de place sur un écran bas (téléphone en
+   paysage, où le jeu ne se trouve que si le navigateur ne sait pas verrouiller le portrait).
    ========================================================================================== */
 
 @media (max-width: 720px), (max-height: 500px) {
   .phone-only { display: block; }
-  .wide-only { display: none; }
-  .compact-only { display: inline; }
-
-  /* --- Barre du haut : un bouton ouvre le volet des commandes --- */
-  #hud-top { gap: 10px; padding: 0 var(--cc-espace-3) 3px; }
-  #btn-hud-menu { display: inline-flex; }
-  #hud-top.menu-open #btn-hud-menu { background: var(--cc-creux); box-shadow: var(--cc-relief-creux); color: var(--cc-accent); }
-  #hud-controls {
-    display: none; position: absolute; top: calc(100% + 8px); left: var(--cc-espace-3); z-index: 500;
-    width: min(340px, calc(100vw - 24px)); max-height: calc(100dvh - 80px); overflow-y: auto;
-    flex-direction: column; align-items: stretch; gap: var(--cc-espace-2);
-    padding: var(--cc-espace-3) var(--cc-espace-4) var(--cc-espace-4);
-    background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau);
-    animation: bannerIn var(--cc-duree) var(--cc-courbe);
-  }
-  #hud-top.menu-open #hud-controls { display: flex; }
-  .controls-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--cc-espace-1); }
-  .controls-title { font: var(--cc-texte-titre-fenetre); }
-  #hud-controls .hud-btn { height: var(--cc-champ-hauteur); padding: 0 var(--cc-espace-3); gap: var(--cc-espace-3); font: 600 16px/1 var(--cc-police-texte); }
-  #hud-controls .hud-btn [data-icon] { color: var(--cc-encre-pale); }
-  #hud-controls .hud-btn.active [data-icon] { color: var(--cc-accent); }
-  /* Réglages de caméra : affichés à la suite, sans bouton pour les déplier */
-  #debug-toggle { display: none; }
-  #debug-panel, #debug-panel.hidden {
-    display: flex; position: static; width: auto; margin-top: var(--cc-espace-2); padding: var(--cc-espace-3) 0 0;
-    background: none; box-shadow: 0 -2px 0 var(--cc-ombre);
-  }
-  #turn-status { justify-content: flex-start; gap: 7px; }
-  .turn-chip { padding: 3px 8px; }
-  .turn-chip-label { font-size: 11px; }
-  #turn-number { font-size: 22px; }
-  #turn-dot { width: 10px; height: 10px; }
-  #turn-who { font-size: 15px; }
-  #gp-goal-display { flex-direction: column; align-items: flex-end; gap: 2px; }
-  #gp-goal-display .goal-num { font-size: 18px; }
-
-  /* --- Joueurs : fiches réduites à l'essentiel ; un appui sur la liste les déplie --- */
-  #players-panel { width: auto; bottom: auto; padding: 0; background: none; box-shadow: none; }
-  #players-panel .panel-label { display: none; }
-  #players-list { margin: 0; padding: 0; overflow: visible; }
-  .p-head { height: 20px; padding: 0 6px; gap: 5px; }
-  .p-name { font-size: 13px; }
-  .p-tag { height: 13px; padding: 0 3px; font-size: 10px; }
-  .p-body { padding: 6px 7px 7px; }
-  .p-top { display: block; }
-  .p-gp { font-size: 26px; }
-  .p-unit { font: 600 11px/1 var(--cc-police-pixel); }
-  .p-fortune { text-align: left; }
-  .p-fortune-num { margin-top: 4px; font: 500 11px/1 var(--cc-police-pixel); }
-  .p-progress { height: 8px; margin-top: 3px; }
-  .p-stats { gap: 4px; margin-top: 7px; font-size: 12px; }
-  .p-stat { gap: 4px; }
-  .p-stat + .p-stat { margin-left: 2px; }
-  .p-cp-wrap .label { display: none; }
-  .p-checkpoints { gap: 3px; }
-  .p-cp { width: 8px; height: 8px; }
-  .p-stat svg.ic, .p-chip svg.ic { width: 7px; height: 7px; }
-  .p-status { gap: 4px; margin-top: 7px; }
-  .p-chip { height: 18px; padding: 0 5px; gap: 3px; font: 600 11px/1 var(--cc-police-pixel); }
-  .p-chip .chip-text { display: none; }
-  #players-panel.expanded .p-chip .chip-text { display: inline; font-family: var(--cc-police-texte); }
-  .p-actions { padding: 0 7px 7px; }
-  .p-actions .btn { height: 36px; min-height: 36px; font-size: 13px; padding: 0 6px; }
-
-  /* --- Journal : quelques lignes discrètes, qui laissent passer les gestes --- */
-  #message-log { left: var(--cc-espace-3); bottom: var(--cc-espace-3); max-height: 61px; overflow: hidden; pointer-events: none; padding: 7px 9px; }
-  .log-entry { font: var(--cc-texte-petit); }
-  .log-entry.turn { margin-top: 4px; font-size: 12px; }
-
-  /* --- Carte du plateau, avec à sa gauche le bouton qui relance le suivi du joueur --- */
-  #board-minimap { width: 96px; height: 90px; right: 14px; bottom: 14px; box-shadow: var(--cc-relief-bordure), inset 0 0 0 3px var(--cc-plaque-haute); }
-  .minimap-label { display: none; }
-  #btn-recenter { right: calc(100% + 10px); bottom: 0; height: 40px; padding: 0 12px; font-size: 13px; }
 
   /* --- Bandeaux --- */
-  #choice-banner, #announce-banner { top: 10px; width: calc(100% - var(--inset-left, 0px) - var(--inset-right, 0px) - 20px); padding: 10px; }
+  #choice-banner, #announce-banner { width: calc(100% - var(--inset-left, 0px) - var(--inset-right, 0px) - 20px); padding: 10px; }
   #choice-text { font-size: 18px; }
   #announce-title { font-size: 24px; }
   .title-chip.big { width: 44px; height: 44px; }
-  #notif-stack { top: calc(var(--inset-top, 0px) + 10px); right: 14px; gap: 6px; }
   .notif-toast { padding: 7px 10px; font-size: 13px; }
-  #dice-display { top: calc(var(--inset-top, 0px) + 24px); }
+  #dice-display { top: calc(max(var(--top-row-bottom, 0px), var(--banner-bottom, 0px)) + 24px); }
   .die { width: 56px; height: 56px; padding: 8px; }
   .die i { width: 8px; height: 8px; }
 
-  /* --- Cartes : elles se partagent la largeur --- */
-  #hand-cards { gap: 9px; margin-top: 10px; overflow: visible; padding: 2px; }
-  #hand-cards .card.open { transform: translateY(-6px); }
+  /* --- Cartes des fenêtres : elles se partagent la largeur --- */
   .card { flex: 1 1 0; min-width: 0; width: auto; max-width: 104px; height: 76px; }
   .card-head { height: 17px; gap: 3px; padding: 0 4px; }
   .card-head svg.ic { width: 7px; height: 7px; }
@@ -1258,10 +1198,6 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
   .card-value { font-size: 32px; }
   .card-value.none svg.ic { width: 21px; height: 21px; }
   .card-price { font-size: 14px; }
-  .card-foot.power { display: flex; height: 20px; padding: 0 2px; font-size: 10px; }
-  #hand-cards .card { height: 88px; }
-  #hand-hint { font-size: 12px; }
-  .hand-note { min-height: 88px; }
   .card-row { gap: 9px; padding: 10px 4px 4px; overflow: visible; }
   .card-row .card { height: 86px; }
   .card-row .card .card-foot-label { display: none; }
@@ -1289,32 +1225,7 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
   .builder-bar h2 { font-size: 18px; }
 }
 
-/* --- Portrait : barres en haut et en bas, le plateau entre les deux --- */
-@media (max-width: 720px) and (min-height: 501px) {
-  #players-panel { top: var(--cc-espace-3); left: var(--cc-espace-3); right: var(--cc-espace-3); }
-  #players-list { flex-direction: row; align-items: stretch; gap: 9px; }
-  .player-info-card { flex: 1 1 0; min-width: 0; }
-  #message-log { width: calc(100% - 96px - 14px - 12px - 16px); max-width: 250px; }
-  /* « Suivre » passe au-dessus de la carte : à sa gauche, il tomberait sous le journal */
-  #btn-recenter { right: 0; bottom: calc(100% + 8px); }
-  /* Notifications toujours sous les fiches des joueurs, même quand une fenêtre réduit la marge */
-  #notif-stack { top: calc(max(var(--inset-top, 0px), var(--players-bottom, 0px)) + 10px); }
-  #hud-bottom {
-    flex-direction: column; align-items: stretch; gap: var(--cc-espace-3);
-    padding: 10px 14px calc(14px + env(safe-area-inset-bottom, 0px));
-  }
-  #action-panel { margin-left: 0; align-items: stretch; }
-  #action-status { display: none; }
-  .action-row { gap: var(--cc-espace-3); }
-  .action-btn { height: var(--cc-bouton-hauteur); }
-  .roll-btn { flex: 1; width: auto; font-size: 19px; gap: 10px; }
-  #card-bubble { right: 8px; width: auto; bottom: calc(100% + 6px); max-height: 60vh; }
-  .roll-btn .action-ico svg { width: 21px; height: 21px; }
-  /* La barre d'action s'efface pendant une fenêtre ou un bandeau */
-  #game-screen:has(#modal-overlay:not(.hidden)) #hud-bottom, #game-screen:has(#choice-banner:not(.hidden)) #action-panel { opacity: 0.45; }
-}
-
-/* --- Paysage : le plateau occupe tout l'écran, l'interface flotte par-dessus --- */
+/* --- Écran bas (paysage) --- */
 @media (max-height: 500px) {
   /* Menus : tout doit tenir dans la hauteur */
   .menu-container { width: min(100%, 640px); padding: var(--cc-espace-3) var(--cc-espace-4); }
@@ -1330,76 +1241,33 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
   .screen-foot .btn { height: 48px; }
   .victory-container { padding-top: var(--cc-espace-4); width: min(100%, 720px); }
 
-  #game-screen.active { display: block; }
-  #board-container { position: absolute; inset: 0; }
-
-  /* Haut à gauche : commandes, tour en cours et objectif dans une plaque */
-  #hud-top {
-    position: absolute; top: 8px; left: max(8px, env(safe-area-inset-left, 0px));
-    height: auto; padding: 6px 10px 6px 6px; gap: 8px;
-    max-width: calc(100% - 330px);
-    background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau);
-  }
-  #btn-hud-menu { width: 40px; height: 40px; }
-  #turn-status { flex: 0 1 auto; }
-  #turn-who { font-size: 14px; }
-  #gp-goal-display { flex-direction: row; align-items: baseline; gap: 4px; margin-left: 4px; }
-  #gp-goal-display .goal-num { font-size: 14px; }
-  #hud-controls { top: calc(100% + 10px); left: 0; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 70px); }
+  /* Rangée du haut : fiches moins larges, volets sur deux colonnes */
+  .chip { max-width: 150px; }
+  #player-sheet, #hud-controls { max-height: calc(100dvh - 70px); }
+  #hud-controls { width: min(560px, 100%); }
   #hud-top.menu-open #hud-controls { display: grid; grid-template-columns: 1fr 1fr; }
-  .controls-head, #debug-menu { grid-column: 1 / -1; }
-  #debug-panel, #debug-panel.hidden { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--cc-espace-4); }
-  #debug-panel .label, #debug-panel .check-row { grid-column: 1 / -1; }
-  #debug-panel > label[for="debug-tilt"] { grid-column: 1; grid-row: 2; }
-  #debug-panel > #debug-tilt { grid-column: 1; grid-row: 3; }
-  #debug-panel > label[for="debug-pan"] { grid-column: 2; grid-row: 2; }
-  #debug-panel > #debug-pan { grid-column: 2; grid-row: 3; }
+  .controls-head, .controls-info, #camera-panel { grid-column: 1 / -1; }
+  #camera-panel { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--cc-espace-4); }
+  #camera-panel .label, #camera-panel .check-row { grid-column: 1 / -1; }
+  #camera-panel > label[for="debug-tilt"] { grid-column: 1; grid-row: 2; }
+  #camera-panel > #debug-tilt { grid-column: 1; grid-row: 3; }
+  #camera-panel > label[for="debug-pan"] { grid-column: 2; grid-row: 2; }
+  #camera-panel > #debug-pan { grid-column: 2; grid-row: 3; }
 
-  /* Haut à droite : les joueurs côte à côte, en fiches de deux lignes */
-  #players-panel { top: 8px; right: max(8px, env(safe-area-inset-right, 0px)); left: auto; }
-  #players-list { flex-direction: row; gap: 8px; }
-  .player-info-card { width: 104px; }
-  .p-body { padding: 4px 6px 6px; }
-  .p-gp { font-size: 18px; }
-  .p-fortune-num { display: none; }
-  .p-progress { height: 6px; margin-top: 4px; }
-  .p-stats, .p-status { display: none; }
-  #players-panel.expanded .p-fortune-num { display: block; }
-  #players-panel.expanded .p-stats { display: flex; }
-  #players-panel.expanded .p-status { display: flex; }
-  #players-panel.expanded .player-info-card { width: 150px; }
-  #notif-stack { top: 72px; left: max(8px, env(safe-area-inset-left, 0px)); right: auto; align-items: flex-start; max-width: 46%; }
-  #board-minimap { width: 84px; height: 84px; right: max(8px, env(safe-area-inset-right, 0px)); bottom: 72px; }
-  #board-container:has(#players-panel.expanded) #board-minimap { display: none; }
-  /* Juste au-dessus de la main (cartes de 72 px, plus leur cadre) */
-  #message-log { left: max(8px, env(safe-area-inset-left, 0px)); bottom: 100px; width: 44%; max-width: 330px; max-height: 46px; }
-
-  /* Bas : la main à gauche, les actions à droite, sans barre pleine */
-  #hud-bottom {
-    position: absolute; left: 0; right: 0; bottom: 0; z-index: 15;
-    flex-direction: row; align-items: flex-end; gap: 10px;
-    padding: 0 max(8px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
-    background: none; box-shadow: none; pointer-events: none;
-  }
-  #hud-bottom > * { pointer-events: auto; }
-  #player-hand { flex: 1 1 0; max-width: 420px; padding: 6px 8px 8px; background: var(--cc-plaque); box-shadow: var(--cc-relief-biseau); }
-  .hand-label { display: none; }
-  #hand-cards { margin-top: 0; gap: 7px; }
-  .card { height: 58px; }
-  #hand-cards .card { height: 72px; }
-  .card-foot.power { height: 16px; }
-  .card-value { font-size: 26px; }
-  .card-value.none svg.ic { width: 14px; height: 14px; }
-  .hand-note { min-height: 72px; }
-  #card-bubble { left: max(8px, env(safe-area-inset-left, 0px)); bottom: calc(100% + 6px); width: min(540px, 66vw); max-height: calc(100dvh - 110px); gap: 5px; padding: 8px; }
-  #hud-bottom:has(#card-bubble:not(.hidden)) { z-index: 80; }
+  /* Rangée du bas : calée à gauche, pour laisser la droite au choix de direction */
+  #hud-bottom { margin-inline: 0; max-width: min(360px, 44%); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .roll-btn { gap: 7px; font-size: 17px; }
+  /* La main : plus large que la rangée, et les pouvoirs sur deux colonnes, pour tenir dans la hauteur */
+  #player-hand { right: auto; width: min(620px, calc(100vw - 16px)); max-height: calc(100dvh - 78px); }
+  #card-bubble { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 7px; }
+  .bubble-wait, .bubble-keep { grid-column: 1 / -1; }
+  #hud-bottom:has(#player-hand:not(.hidden)) { z-index: 80; }
+  #hand-cards .card { height: 76px; }
+  #hand-cards .card-value { font-size: 26px; }
+  #hand-cards .card-value.none svg.ic { width: 14px; height: 14px; }
+  #hand-cards .card-foot.power { height: 16px; }
   .bubble-opt { min-height: 40px; padding: 3px 10px; }
-  #action-panel { flex-shrink: 0; margin-left: auto; }
-  #action-status { display: none; }
-  .action-row { gap: 10px; }
-  .action-btn { height: 56px; }
-  .roll-btn { width: 170px; font-size: 17px; gap: 8px; }
-  .roll-btn .action-ico svg { width: 21px; height: 21px; }
+  #btn-recenter { right: auto; left: max(8px, env(safe-area-inset-left, 0px)); }
 
   /* Fenêtre de décision : un volet à droite, le plateau reste visible à gauche */
   #modal-overlay {
@@ -1415,25 +1283,23 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
   .list-row { min-height: 48px; padding: 6px 10px; }
   .list-main small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .sheet-actions .btn { height: 48px; }
+  .card { height: 58px; }
+  .card-value { font-size: 26px; }
+  .card-value.none svg.ic { width: 14px; height: 14px; }
   .card-row .card { height: 66px; }
-  /* Choix de direction : à la place des boutons d'action (inactifs à ce moment-là), sous le
-     pouce, pour ne pas masquer le pion et les flèches du plateau */
+  /* Choix de direction : en bas à droite, sous le pouce, pour ne pas masquer le pion et les
+     flèches du plateau */
   #choice-banner {
     top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: auto; transform: none;
-    right: max(8px, env(safe-area-inset-right, 0px)); width: min(64%, 460px);
+    right: max(8px, env(safe-area-inset-right, 0px)); width: min(52%, 460px);
     animation-name: fadeIn;
   }
   #choice-hint { display: none; }
-  #announce-banner { top: calc(var(--inset-top, 0px) + 6px); width: min(460px, calc(100% - var(--inset-left, 0px) - var(--inset-right, 0px) - 20px)); }
+  #announce-banner { top: calc(var(--top-row-bottom, 0px) + 6px); width: min(460px, calc(100% - var(--inset-left, 0px) - var(--inset-right, 0px) - 20px)); }
   #announce-title { font-size: 20px; }
   #announce-text { margin-top: 4px; font-size: 13px; line-height: 17px; }
   .title-chip.big { width: 40px; height: 40px; }
-  #dice-display { top: calc(var(--inset-top, 0px) + 6px); }
-}
-
-/* Paysage très bas (barre d'adresse affichée) : la carte laisse la place aux joueurs */
-@media (max-height: 345px) {
-  #board-minimap { width: 72px; height: 72px; }
+  #dice-display { top: calc(max(var(--top-row-bottom, 0px), var(--banner-bottom, 0px)) + 6px); }
 }
 
 /* === Compléments === */
@@ -1445,6 +1311,3 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 22px; border: 0; bo
 .chart-table th { font: var(--cc-texte-etiquette); text-transform: uppercase; color: var(--cc-encre-pale); text-align: right; padding: 4px 6px; }
 .chart-table td { padding: 4px 6px; text-align: right; font-family: var(--cc-police-pixel); }
 .chart-table th:first-child, .chart-table td:first-child { text-align: left; }
-@media (max-width: 1180px) and (min-width: 721px) and (min-height: 501px) {
-  .p-cp-wrap .label { display: none; }
-}
